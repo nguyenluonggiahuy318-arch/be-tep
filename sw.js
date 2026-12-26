@@ -1,6 +1,7 @@
 /* Tự sinh bởi tools/dong-goi.mjs, đừng sửa tay. Giữ sẵn mọi tệp của trò chơi để mở nhanh và chơi được khi mất mạng. */
 'use strict';
-const PRE = 'nuoi-be-tep-', VER = PRE + 'bc4ebc11d6', HOME = new URL('./', self.location).href;
+const PRE = 'nuoi-be-tep-', VER = PRE + '9ddb12033b', HOME = new URL('./', self.location).href;
+const GAP = true;
 const FILES = [
   "./",
   "manifest.webmanifest",
@@ -37,9 +38,12 @@ const FILES = [
   "js/world.js"
 ];
 
-self.addEventListener('install', e => e.waitUntil(caches.open(VER).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
+self.addEventListener('install', e => e.waitUntil(caches.open(VER).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => { if (GAP) self.skipWaiting(); })));
 /* chỉ dọn bản cũ của chính trò chơi, vì địa chỉ này có thể còn trang khác */
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith(PRE) && n !== VER).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const old = (await caches.keys()).filter(n => n.startsWith(PRE) && n !== VER); await Promise.all(old.map(n => caches.delete(n))); await self.clients.claim();
+  if (GAP && old.length) for (const c of await self.clients.matchAll({ type: 'window' })) if (c.url.startsWith(HOME)) c.navigate(c.url).catch(() => {});
+})()));
 self.addEventListener('message', e => { if (e.data === 'doi') self.skipWaiting(); });
 self.addEventListener('fetch', e => {
   const r = e.request; if (r.method !== 'GET' || !r.url.startsWith(HOME)) return;

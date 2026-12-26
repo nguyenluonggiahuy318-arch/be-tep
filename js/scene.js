@@ -80,7 +80,7 @@
     const tp = THREE.ShaderChunk.tonemapping_pars_fragment;
     if (tp.indexOf('tepTone') < 0) THREE.ShaderChunk.tonemapping_pars_fragment = tp.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
       vec3 CustomToneMapping(vec3 color){ /* tepTone */ vec3 x=max(color*toneMappingExposure,0.); vec3 y=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14); float l=dot(y,vec3(.2126,.7152,.0722)); return clamp(mix(vec3(l),y,1.1),0.,1.); }`);
-    try { R = V.R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false }); } catch (e) { return false; }
+    Q.soft = slowGL(); try { R = V.R = new THREE.WebGLRenderer({ canvas, antialias: !Q.soft, powerPreference: 'default', alpha: false }); } catch (e) { return false; }
     R.toneMapping = THREE.CustomToneMapping; R.toneMappingExposure = 0.82; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.info.autoReset = true;
     scene = V.scene = new THREE.Scene(); scene.background = new THREE.Color('#07090b');
     cam = V.cam = new THREE.PerspectiveCamera(30, 1, 0.5, 700);
@@ -176,21 +176,48 @@
   }
 
   /* ---------- chất lượng ---------- */
-  const Q = (V.q = { level: 2, dpr: 1, auto: true, acc: 0, n: 0 });
-  V.quality = q => { Q.auto = q === 'auto'; if (q !== 'auto') Q.level = { low: 0, mid: 1, high: 2 }[q] ?? 2; applyQ(); };
+  const Q = (V.q = { level: 2, dpr: 1, auto: true, soft: false, cost: 0, t0: 0, hot: 0, seen: 0, away: false, busy: false, over: 0, n: 0 });
+  /* Máy không có tăng tốc đồ họa thì trình duyệt vẽ 3D bằng CPU, chậm hơn vài chục lần */
+  function slowGL() {
+    try {
+      const mk = o => root.document.createElement('canvas').getContext('webgl2', o), fast = mk({ failIfMajorPerformanceCaveat: true }), g = fast || mk({}); if (!g) return false;
+      const x = g.getExtension('WEBGL_debug_renderer_info'), n = String((x && g.getParameter(x.UNMASKED_RENDERER_WEBGL)) || g.getParameter(g.RENDERER) || ''), l = g.getExtension('WEBGL_lose_context'); l && l.loseContext();
+      return !fast || /swiftshader|llvmpipe|softpipe|basic render|software/i.test(n);
+    } catch (e) { return false; }
+  }
+  V.quality = q => { Q.auto = q === 'auto'; if (q !== 'auto') Q.level = { low: 0, mid: 1, high: 2 }[q] ?? 2; else if (Q.soft) Q.level = 0; Q.cost = Q.over = 0; Q.last = null; Q.skip = 2; applyQ(); };
   function applyQ() {
-    const dpr = root.devicePixelRatio || 1; Q.dpr = Math.min(dpr, [1, 1.5, 2][Q.level]); R.setPixelRatio(Q.dpr);
+    /* trần số điểm ảnh: màn hình lớn không được kéo theo khối lượng vẽ lớn */
+    const dpr = root.devicePixelRatio || 1, w = cv.clientWidth || root.innerWidth, h = cv.clientHeight || root.innerHeight, cap = Q.soft ? [0.3e6, 0.6e6, 1.2e6][Q.level] : [1e6, 1.6e6, 2.8e6][Q.level];
+    Q.dpr = Math.min(dpr, [1, 1.5, 2][Q.level], Math.sqrt(cap / Math.max(1, w * h))); R.setPixelRatio(Q.dpr);
     const sh = [768, 1024, 1536][Q.level]; if (key.shadow.mapSize.x !== sh) { key.shadow.mapSize.set(sh, sh); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
     V.resize(true);
   }
   V.resize = force => {
-    if (!V.ok) return; const w = cv.clientWidth || root.innerWidth, h = cv.clientHeight || root.innerHeight; if (!force && w === V.w && h === V.h) return; V.w = w; V.h = h;
+    if (!V.ok) return; const w = cv.clientWidth || root.innerWidth, h = cv.clientHeight || root.innerHeight; if (!force && w === V.w && h === V.h) return; if (!force) return applyQ(); V.w = w; V.h = h;
     R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); const a = w / h, o = V.asp; /* thanh công cụ của điện thoại co giãn thì giữ nguyên góc người chơi đang ngắm */ if (GR && (!C.g || !o || a > 1 !== o > 1 || Math.abs(a / o - 1) > 0.28)) V.view(C.mode, true); V.asp = a;
   };
   /* chừa chỗ cho bảng điều khiển: dời tâm cảnh sang phần còn trống */
   V.pad = { r: 0, b: 0, t: 0 }; const pd = { x: 0, y: 0 };
   const offset = dt => { const x = V.pad.r / 2, y = (V.pad.b - V.pad.t) / 2, k = 1 - Math.exp(-dt * 7); pd.x += (x - pd.x) * k; pd.y += (y - pd.y) * k; if (Math.abs(pd.x) < 0.4 && Math.abs(pd.y) < 0.4 && !x && !y) { if (cam.view && cam.view.enabled) cam.clearViewOffset(); } else cam.setViewOffset(V.w, V.h, pd.x, pd.y, V.w, V.h); };
-  const tune = dt => { if (!Q.auto || document.hidden) return; Q.acc += dt; Q.n++; if (Q.acc < 3) return; const f = Q.n / Q.acc; Q.acc = Q.n = 0; V.fps = f; if (Q.skip > 0) { Q.skip--; return; } if (f < 27 && Q.level > 0) { Q.level--; Q.skip = 2; applyQ(); } };
+  /* ---------- nhịp vẽ ----------
+     Bể tép không cần vẽ dồn dập: tối đa 30 hình mỗi giây, cửa sổ nằm phía sau thì chậm hơn nữa.
+     Mỗi hình được đo xem tốn bao lâu, rồi máy luôn được nghỉ phần lớn thời gian giữa hai hình. */
+  const clock = () => root.performance.now();
+  V.poke = () => { Q.seen = clock(); Q.hot = Q.seen + 900; Q.away = false; };
+  V.away = on => { Q.away = on; };
+  V.wait = () => {
+    if (!V.ok) return 100; const t = clock(), hot = t < Q.hot, idle = t - Q.seen > 180000, fps = Q.soft ? (Q.away ? 2 : idle ? 5 : 10) : Q.away ? 8 : hot && Q.cost < 9 ? 60 : idle ? 20 : 30, share = Q.soft ? (Q.away ? 0.1 : 0.25) : Q.away ? 0.15 : 0.45;
+    return Math.max(1000 / fps, Q.cost / share) - (t - Q.t0);
+  };
+  V.busy = () => Q.busy;
+  /* đặt mốc vào cuối hàng đợi của bộ vẽ, mốc báo xong lúc nào là hình thật sự vẽ xong lúc đó */
+  const gauge = t0 => {
+    const gl = R.getContext(), end = c => { /* lấy số giữa của ba lần đo gần nhất, bỏ mấy hình đầu còn đang dựng shader */ if (Q.skip > 0) { Q.skip--; return; } Q.last = [...(Q.last || []).slice(-2), c]; Q.cost = Q.last.slice().sort((a, b) => a - b)[Q.last.length >> 1]; tune(); }; if (!gl.fenceSync) return end(clock() - t0); if (Q.busy || (!Q.soft && Q.cost && Q.n++ % 8)) return;
+    const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!s) return; gl.flush(); Q.busy = true; let k = 0;
+    const look = () => { const r = gl.clientWaitSync(s, 0, 0); if (r === gl.TIMEOUT_EXPIRED && k++ < 2500) { root.setTimeout(look, 2); return; } gl.deleteSync(s); Q.busy = false; if (r !== gl.WAIT_FAILED && !root.document.hidden) end(clock() - t0); }; root.setTimeout(look, 0);
+  };
+  const tune = () => { if (!Q.auto || root.document.hidden || Q.level === 0) return; if (Q.cost > 15) { if (++Q.over > 5) { Q.level--; Q.over = Q.cost = 0; Q.last = null; Q.skip = 2; applyQ(); } } else Q.over = Math.max(0, Q.over - 1); };
 
   /* ---------- dựng bể ---------- */
   const drop = o => o.traverse(c => { if (c.geometry && !c.geometry.userData.keep) c.geometry.dispose(); if (c.material && c.material.userData && c.material.userData.own) c.material.dispose(); if (c.isInstancedMesh) c.dispose(); });
@@ -429,10 +456,10 @@
   /* ---------- vòng vẽ ---------- */
   let cf = 0;
   V.frame = (S, dt) => {
-    if (!V.ok || !TK || V.lost) return; const d = Math.min(dt, 0.1); U.uTime.value += d; V.resize(); V.light(S, TK, d); V.life && V.life.update(S, TK, d); offset(d); camera(d); shadow(); U.uPx.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / (V.h * Q.dpr); cam.updateMatrixWorld(); pebbles();
+    if (!V.ok || !TK || V.lost) return; const d = Math.min(dt, 0.16), t0 = (Q.t0 = clock()); U.uTime.value += d; V.resize(); V.light(S, TK, d); V.life && V.life.update(S, TK, d); offset(d); camera(d); shadow(); U.uPx.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / (V.h * Q.dpr); cam.updateMatrixWorld(); pebbles();
     if (Q.level > 0 || cf++ % 2 === 0) { cM.uniforms.t.value = U.uTime.value * 2.1; const cc = R.getClearColor(cA.t || (cA.t = new THREE.Color())), ca = R.getClearAlpha(); R.setClearColor(0, 1); R.setRenderTarget(cRT); R.clear(); R.render(cS, cC); R.setRenderTarget(null); R.setClearColor(cc, ca); }
     if (G.Pics && G.Pics.run(d)) { /* ảnh phụ vừa dùng tạm góc canvas */ }
-    R.render(scene, cam); tune(dt);
+    R.shadowMap.needsUpdate = !(R.shadowMap.autoUpdate = Q.level > 0) && cf % 12 === 1; R.render(scene, cam); gauge(t0);
   };
   V.snap = S => { V.light(S, TK, 99); V.life && V.life.update(S, TK, 0.016); };
   V.photo = () => new Promise(res => { /* ảnh lấy trọn khung, không lệch theo bảng đang mở */ const o = cam.view && cam.view.enabled; if (o) cam.clearViewOffset(); R.render(scene, cam); const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); if (o) cam.setViewOffset(V.w, V.h, pd.x, pd.y, V.w, V.h); res(c); });
