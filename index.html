@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Nuôi bể tép</title>
+<meta name="description" content="Trò chơi nuôi tép cảnh 3D bằng tiếng Việt, chơi ngay trên web. Chỉnh nhiệt độ, thay nước, lai màu, bán tép lấy tiền nâng cấp bể. Tắt máy thì thời gian trong bể vẫn được tính tiếp.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0a09">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bể tép">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<link rel="canonical" href="https://nguyenluonggiahuy318-arch.github.io/be-tep/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="vi_VN">
+<meta property="og:site_name" content="Nuôi bể tép">
+<meta property="og:title" content="Nuôi bể tép">
+<meta property="og:description" content="Trò chơi nuôi tép cảnh 3D, chơi ngay trên web. Tép tự lớn, giao phối và sinh con, kể cả khi bạn tắt máy.">
+<meta property="og:url" content="https://nguyenluonggiahuy318-arch.github.io/be-tep/">
+<meta property="og:image" content="https://nguyenluonggiahuy318-arch.github.io/be-tep/icon/anh-bia.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bể tép 3D với tép ong đỏ, đá, lũa và cây thủy sinh">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon/32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="icon/192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icon/180.png">
+<link rel="stylesheet" href="css/font.css">
+<link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="view" role="img" aria-label="Bể tép dạng 3D. Kéo để xoay, chạm vào tép để xem."></canvas>
+  <div id="hud">
+    <div id="stats" role="group" aria-label="Chỉ số của bể"></div>
+    <nav id="left" class="nav" aria-label="Xem bể"></nav>
+    <nav id="right" class="nav" aria-label="Chăm tép"></nav>
+    <div id="dock"></div>
+  </div>
+  <div id="pop" role="dialog" aria-label="Tùy chọn nhanh" hidden></div>
+  <aside id="panel" aria-labelledby="ptitle"><header></header><div id="pbody"></div><div id="pfoot" hidden></div></aside>
+  <button id="leave">Chạm để thoát</button>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="card" class="ov" hidden></div>
+  <div id="photo" class="ov" hidden></div>
+  <div id="boot" class="ov"><div class="in"><h1>Nuôi bể tép</h1><span class="mt crs"><i style="width:4%"></i></span><p role="status">Đang đổ nước vào bể</p><noscript><p>Trò chơi cần bật JavaScript trong trình duyệt.</p></noscript></div></div>
+</div>
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/shrimp3d.js"></script>
+<script src="js/world.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/life.js"></script>
+<script src="js/pics.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/panels.js"></script>
+<script src="js/save.js"></script>
+<script src="js/pwa.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
