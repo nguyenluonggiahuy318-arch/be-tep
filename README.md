@@ -36,6 +36,7 @@ git push origin main main:gh-pages
 | `js/data.js` | Loài tép, gen, giá, thiết bị, nhiệm vụ |
 | `js/sim.js` | Mô phỏng nước, tép, sinh sản, buôn bán |
 | `js/shrimp3d.js`, `js/world.js`, `js/scene.js`, `js/life.js` | Tép, cây, cảnh bể và chuyển động 3D |
+| `js/lite.js` | Cách vẽ nhẹ cho máy không dùng card đồ họa |
 | `js/pics.js` | Ảnh tép và đồ trong các bảng |
 | `js/ui.js`, `js/panels.js`, `css/game.css` | Giao diện |
 | `js/save.js` | Lưu, bản dự phòng, mã bể |

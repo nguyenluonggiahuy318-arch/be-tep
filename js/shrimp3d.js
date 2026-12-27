@@ -63,18 +63,20 @@
     return out;
   };
 
+  /* lod 0: nhìn gần; 1: nhìn thường; 2: bể đông, tép nhỏ trên màn hình, ở cách vẽ nhẹ */
   T3.geometry = (THREE, lod) => {
-    const m = new Mesher(), hi = lod === 0, R = hi ? 16 : 8;
+    const m = new Mesher(), hi = lod === 0, lo = lod === 2, R = hi ? 16 : lo ? 6 : 8;
     /* thân */
     const rings = [];
-    (hi ? [0, 0.02, 0.05, 0.085, 0.13, 0.18, 0.235, 0.29, 0.34, 0.37] : [0, 0.05, 0.13, 0.24, 0.34]).forEach(u => rings.push([u, 1]));
+    (hi ? [0, 0.02, 0.05, 0.085, 0.13, 0.18, 0.235, 0.29, 0.34, 0.37] : lo ? [0, 0.09, 0.24] : [0, 0.05, 0.13, 0.24, 0.34]).forEach(u => rings.push([u, 1]));
     rings.push([0.384, 1.035]);
     for (let i = 0; i < 6; i++) {
       const a = SEG[i], l = SEG[i + 1] - a;
       if (hi) rings.push([a + 0.003, 0.925], [a + l * 0.22, 0.975], [a + l * 0.6, 1.01], [a + l * 0.93, 1.035], [a + l * 0.99, 1.02]);
+      else if (lo) rings.push([a + l * 0.8, 1]);
       else rings.push([a + 0.003, 0.95], [a + l * 0.9, 1.03]);
     }
-    rings.push([0.96, 0.94], [1, 0.8]);
+    if (!lo) rings.push([0.96, 0.94]); rings.push([1, 0.8]);
     const base = 0;
     rings.forEach(([u, k]) => {
       const x = at('x', u), y = at('y', u), h = at('h', u) * k, w = at('w', u) * k;
@@ -101,14 +103,15 @@
     /* gai mũi */
     const b0 = m.p.length / 3, ry = 0.052;
     [[0.33, ry + 0.02, 0.007], [0.4, ry + 0.016, 0.006], [0.455, ry + 0.02, 0.0035], [0.5, ry + 0.028, 0.0008]].forEach((r, i) => {
+      if (lo && i % 3) return;
       [[r[1] + 0.009 * (1 - i / 3.2), 0], [r[1] - 0.002, r[2]], [r[1] - 0.012 * (1 - i / 3.2), 0], [r[1] - 0.002, -r[2]]].forEach(q => m.v([r[0], q[0], q[1]], [8, i / 3, 0, 0], [0.02, 0.1]));
     });
-    m.grid(4, 4, b0, true);
+    m.grid(lo ? 2 : 4, 4, b0, true);
 
     /* mắt trên cuống */
     for (const sd of [1, -1]) {
-      m.tube([[0.372, 0.032, 0.02 * sd], [0.384, 0.04, 0.04 * sd]], () => 0.011, hi ? 6 : 4, [8, sd, 1]);
-      const e0 = m.p.length / 3, A = hi ? 10 : 6, B = hi ? 7 : 5, r = 0.0225, C = [0.388, 0.043, 0.056 * sd];
+      if (!lo) m.tube([[0.372, 0.032, 0.02 * sd], [0.384, 0.04, 0.04 * sd]], () => 0.011, hi ? 6 : 4, [8, sd, 1]);
+      const e0 = m.p.length / 3, A = hi ? 10 : lo ? 4 : 6, B = hi ? 7 : lo ? 3 : 5, r = 0.0225, C = [0.388, 0.043, 0.056 * sd];
       for (let i = 0; i < B; i++) for (let j = 0; j < A; j++) {
         const th = (i / (B - 1)) * Math.PI, ph = (j / A) * 6.283185;
         const n = [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
@@ -119,7 +122,7 @@
 
     /* đuôi quạt: 1 mảnh giữa, 4 mảnh xòe */
     const fan = (ang, len, wid, lift, k) => {
-      const e0 = m.p.length / 3, N = hi ? 6 : 4, M = hi ? 5 : 3, ox = -0.378, oy = -0.08;
+      const e0 = m.p.length / 3, N = hi ? 6 : lo ? 3 : 4, M = hi ? 5 : lo ? 2 : 3, ox = -0.378, oy = -0.08;
       for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
         const s = i / (N - 1), t = (j / (M - 1)) * 2 - 1;
         const wd = wid * (k ? Math.pow(Math.sin(Math.PI * (0.12 + 0.72 * s)), 0.7) : 1 - 0.62 * s), a = ang;
@@ -138,7 +141,7 @@
     fan(1.02, 0.182, 0.045, -0.003, 2); fan(-1.02, 0.182, 0.045, -0.003, 2);
 
     /* vảy râu (scaphocerite) */
-    for (const sd of [1, -1]) {
+    if (!lo) for (const sd of [1, -1]) {
       const e0 = m.p.length / 3;
       [[0.385, 0.004, 0.026], [0.42, 0.006, 0.036], [0.452, 0.004, 0.036], [0.472, 0.0, 0.028]].forEach((q, i) => {
         const w = [0.006, 0.011, 0.009, 0.002][i];
@@ -152,26 +155,26 @@
       for (let k = 0; k < 3; k++) {
         const bx = 0.225 - 0.052 * k, fx = [0.315, 0.165, 0.0][k], fz = [0.165, 0.19, 0.172][k];
         const P = [[bx, -0.04, 0.03 * sd], [bx + (fx - bx) * 0.28, -0.012, 0.088 * sd], [bx + (fx - bx) * 0.62, -0.05, 0.138 * sd], [bx + (fx - bx) * 0.9, -0.115, (fz - 0.008) * sd], [fx, T3.FOOT, fz * sd]];
-        m.tube(hi ? curve(P, 8) : P, s => 0.0105 * (1 - 0.74 * s) + 0.0012 * Math.sin(s * 9.4), hi ? 5 : 3, [2, sd, k]);
+        m.tube(hi ? curve(P, 8) : lo ? [P[0], P[2], P[4]] : P, s => 0.0105 * (1 - 0.74 * s) + 0.0012 * Math.sin(s * 9.4), hi ? 5 : 3, [2, sd, k]);
       }
       /* chân kẹp: 2 cặp ngắn, liên tục nhặt thức ăn */
       for (let k = 0; k < 2; k++) {
         const o = 0.028 * k;
         const P = [[0.3 - o, -0.036, 0.024 * sd], [0.338 - o, -0.078, 0.05 * sd], [0.386 - o, -0.088, 0.046 * sd], [0.408 - o, -0.122, 0.034 * sd]];
-        m.tube(hi ? curve(P, 6) : P, s => 0.0085 * (1 - 0.35 * s), hi ? 5 : 3, [3, sd, k]);
+        m.tube(hi ? curve(P, 6) : lo ? [P[0], P[3]] : P, s => 0.0085 * (1 - 0.35 * s), hi ? 5 : 3, [3, sd, k]);
         const tip = P[3];
         if (hi) for (const d of [-1, 1]) m.tube([[tip[0], tip[1], tip[2]], [tip[0] + 0.007 + d * 0.005, tip[1] - 0.012, tip[2]], [tip[0] + 0.009 + d * 0.0015, tip[1] - 0.026, tip[2]]], s => 0.0045 * (1 - 0.8 * s), 3, [3, sd, k + 4]);
       }
       /* chân bơi dưới bụng: 5 cặp */
       for (let k = 0; k < 5; k++) {
         const u = 0.43 + k * 0.088, x = at('x', u), y = at('y', u) - at('h', u) * 0.66, e0 = m.p.length / 3, L = 0.066 - 0.006 * k;
-        for (let i = 0; i < 4; i++) { const s = i / 3, w = 0.0125 * Math.sin(0.5 + 2.1 * s); m.v([x - 0.012 * s - w, y - L * s, (0.02 + 0.012 * s) * sd], [4, s, sd, k], [0.03, 0.2]); m.v([x - 0.012 * s + w, y - L * s, (0.024 + 0.012 * s) * sd], [4, s, sd, k], [0.03, 0.8]); }
-        for (let i = 0; i < 3; i++) { const a = e0 + i * 2; m.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+        for (let i = 0; i < 4; i += lo ? 3 : 1) { const s = i / 3, w = 0.0125 * Math.sin(0.5 + 2.1 * s); m.v([x - 0.012 * s - w, y - L * s, (0.02 + 0.012 * s) * sd], [4, s, sd, k], [0.03, 0.2]); m.v([x - 0.012 * s + w, y - L * s, (0.024 + 0.012 * s) * sd], [4, s, sd, k], [0.03, 0.8]); }
+        for (let i = 0; i < (lo ? 1 : 3); i++) { const a = e0 + i * 2; m.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3); }
       }
       /* râu dài và râu ngắn */
-      m.tube(curve([[0.392, 0.012, 0.022 * sd], [0.5, 0.05, 0.075 * sd], [0.68, 0.14, 0.2 * sd], [0.86, 0.19, 0.4 * sd], [0.98, 0.14, 0.62 * sd]], hi ? 16 : 7), s => 0.0052 * (1 - 0.86 * s), 3, [5, sd, 0]);
-      m.tube(curve([[0.402, 0.03, 0.01 * sd], [0.5, 0.07, 0.035 * sd], [0.62, 0.155, 0.075 * sd], [0.72, 0.26, 0.1 * sd]], hi ? 8 : 4), s => 0.0045 * (1 - 0.8 * s), 3, [6, sd, 0]);
-      m.tube(curve([[0.402, 0.025, 0.012 * sd], [0.51, 0.04, 0.05 * sd], [0.64, 0.07, 0.115 * sd], [0.75, 0.115, 0.17 * sd]], hi ? 8 : 4), s => 0.004 * (1 - 0.8 * s), 3, [6, sd, 1]);
+      m.tube(curve([[0.392, 0.012, 0.022 * sd], [0.5, 0.05, 0.075 * sd], [0.68, 0.14, 0.2 * sd], [0.86, 0.19, 0.4 * sd], [0.98, 0.14, 0.62 * sd]], hi ? 16 : lo ? 5 : 7), s => 0.0052 * (1 - 0.86 * s), 3, [5, sd, 0]);
+      m.tube(curve([[0.402, 0.03, 0.01 * sd], [0.5, 0.07, 0.035 * sd], [0.62, 0.155, 0.075 * sd], [0.72, 0.26, 0.1 * sd]], hi ? 8 : lo ? 3 : 4), s => 0.0045 * (1 - 0.8 * s), 3, [6, sd, 0]);
+      m.tube(curve([[0.402, 0.025, 0.012 * sd], [0.51, 0.04, 0.05 * sd], [0.64, 0.07, 0.115 * sd], [0.75, 0.115, 0.17 * sd]], hi ? 8 : lo ? 3 : 4), s => 0.004 * (1 - 0.8 * s), 3, [6, sd, 1]);
     }
 
     const g = new THREE.BufferGeometry();
@@ -186,8 +189,8 @@
   };
 
   /* chùm trứng dưới bụng */
-  T3.eggGeometry = THREE => {
-    const ico = new THREE.IcosahedronGeometry(1, 1), src = ico.attributes.position, p = [], n = [], part = [], uv = [];
+  T3.eggGeometry = (THREE, lo) => {
+    const ico = new THREE.IcosahedronGeometry(1, lo ? 0 : 1), src = ico.attributes.position, p = [], n = [], part = [], uv = [];
     let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     let k = 0;
     for (let i = 0; i < 9; i++) {

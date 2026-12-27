@@ -1,6 +1,6 @@
 /* Tự sinh bởi tools/dong-goi.mjs, đừng sửa tay. Giữ sẵn mọi tệp của trò chơi để mở nhanh và chơi được khi mất mạng. */
 'use strict';
-const PRE = 'nuoi-be-tep-', VER = PRE + 'd02dd969b2', HOME = new URL('./', self.location).href;
+const PRE = 'nuoi-be-tep-', VER = PRE + '3cc42a76ed', HOME = new URL('./', self.location).href;
 const GAP = true;
 const FILES = [
   "./",

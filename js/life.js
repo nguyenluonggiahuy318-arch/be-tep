@@ -7,20 +7,20 @@
   const len = (L.len = z => 3.05 * (0.1 + 0.9 * z));
   let THREE, U, gr = null, tk = null, time = 0, tick = 0, S = null, lodT = 0;
   const A = (L.agents = new Map()), foods = new Map(), shells = new Map(), dead = new Map();
-  let m0, m1, me, ms, grp;
+  let m0, m1, m2, me, mf, ms, grp, all;
   const MAX0 = 48, MAX1 = 460, MAXE = 60, MAXS = 14;
 
   const inst = (geo, mat, max, cast) => { const at = T3.attrs(THREE, geo, max), m = new THREE.InstancedMesh(geo, mat, max); m.count = 0; m.frustumCulled = false; m.castShadow = cast; m.receiveShadow = true; m.layers.set(3); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (cast) m.customDepthMaterial = depth; V.scene.add(m); return { m, at, n: 0 }; };
   let depth;
   L.init = (v, three) => {
     THREE = three; U = V.U; depth = T3.depthMaterial(THREE, U); const mat = T3.material(THREE, U);
-    L.mat = mat; m0 = inst(T3.geometry(THREE, 0), mat, MAX0, true); m1 = inst(T3.geometry(THREE, 1), mat, MAX1, true);
-    me = inst(T3.eggGeometry(THREE), T3.eggMaterial(THREE, U), MAXE, false); ms = inst(T3.geometry(THREE, 1), T3.shellMaterial(THREE, U), MAXS, false); ms.m.renderOrder = 2;
+    L.mat = mat; m0 = inst(T3.geometry(THREE, 0), mat, MAX0, true); m1 = inst(T3.geometry(THREE, 1), mat, MAX1, true); m2 = inst(T3.geometry(THREE, 2), mat, MAX1, true);
+    const em = T3.eggMaterial(THREE, U); me = inst(T3.eggGeometry(THREE), em, MAXE, false); mf = inst(T3.eggGeometry(THREE, true), em, MAXE, false); ms = inst(T3.geometry(THREE, 1), T3.shellMaterial(THREE, U), MAXS, false); ms.m.renderOrder = 2; all = [m0, m1, m2, me, mf, ms];
     grp = new THREE.Group(); V.scene.add(grp);
   };
   /* cách vẽ nhẹ dùng bóng đổ rẻ hơn trên mình tép và mồi */
   T3.lite = () => V.lite.on;
-  L.remat = () => { if (!m0) return; [m0, m1, me, ms].forEach(M => (M.m.material.needsUpdate = true)); foods.forEach(f => f.g.traverse(m => m.material && (m.material.needsUpdate = true))); };
+  L.remat = () => { if (!m0) return; all.forEach(M => (M.m.material.needsUpdate = true)); foods.forEach(f => f.g.traverse(m => m.material && (m.material.needsUpdate = true))); };
   L.reset = t => { tk = t; gr = V.ground; A.clear(); shells.clear(); dead.clear(); foods.forEach(f => grp.remove(f.g)); foods.clear(); L.fresh = true; };
   L.moved = () => { A.forEach(a => { if (a.p) { a.p = null; if (a.st === 'perch') a.t = 0; } }); };
 
@@ -140,17 +140,17 @@
 
   const near = [];
   function draw(dt) {
-    m0.n = m1.n = me.n = ms.n = 0; L.mat.envMapIntensity = 0.9 * mix(0.55, 1, V.env); const cp = V.cam.position; lodT -= dt;
-    if (lodT < 0) { lodT = 0.35; near.length = 0; A.forEach(a => { a.d = Math.hypot(a.x - cp.x, a.y - cp.y, a.z - cp.z); a.lod = 1; if (a.L / (a.d * U.uPx.value) > (V.lite.on ? 270 : 75)) near.push(a); }); near.sort((a, b) => a.d - b.d); const n = V.lite.on ? 5 : V.q.level === 0 ? 14 : V.q.level === 1 ? 28 : MAX0; for (let i = 0; i < near.length && i < n; i++) near[i].lod = 0; }
+    all.forEach(M => (M.n = 0)); L.mat.envMapIntensity = 0.9 * mix(0.55, 1, V.env); const cp = V.cam.position; lodT -= dt;
+    if (lodT < 0) { lodT = 0.35; near.length = 0; A.forEach(a => { a.d = Math.hypot(a.x - cp.x, a.y - cp.y, a.z - cp.z); const px = a.L / (a.d * U.uPx.value); a.lod = V.lite.on && px < (A.size > 30 ? 190 : A.size > 14 ? 130 : 0) ? 2 : 1; if (px > (V.lite.on ? 270 : 75)) near.push(a); }); near.sort((a, b) => a.d - b.d); const n = V.lite.on ? 5 : V.q.level === 0 ? 14 : V.q.level === 1 ? 28 : MAX0; for (let i = 0; i < near.length && i < n; i++) near[i].lod = 0; }
     A.forEach(a => {
       if (L.hide === a.id) return; const s = a.s, e = s.e; a.gl += ((L.sel === a.id ? 0.5 + 0.25 * Math.sin(time * 4) : 0) - a.gl) * Math.min(1, dt * 5); a.shake = Math.max(0, (a.shake || 0) - dt * 0.7);
-      const fan = e ? clamp(0.35 + 0.65 * smooth(0.55, 0.9, Math.sin(time * 0.6 + s.seed * 30)) + a.shake, 0, 1.4) : 0; const k = dress(O, s, a, fan); if (a.lod === 0 && m0.n < MAX0) put(m0, a, O); else if (m1.n < MAX1) put(m1, a, O);
-      if (e && me.n < MAXE && a.L / (a.d * U.uPx.value) > 22) { eggsOf(O, s, k); put(me, a, O); }
+      const fan = e ? clamp(0.35 + 0.65 * smooth(0.55, 0.9, Math.sin(time * 0.6 + s.seed * 30)) + a.shake, 0, 1.4) : 0; const k = dress(O, s, a, fan); if (a.lod === 0 && m0.n < MAX0) put(m0, a, O); else { const M = a.lod === 2 ? m2 : m1; if (M.n < MAX1) put(M, a, O); }
+      const E = V.lite.on && a.lod ? mf : me; if (e && E.n < MAXE && a.L / (a.d * U.uPx.value) > 22) { eggsOf(O, s, k); put(E, a, O); }
     });
     tk.dead.forEach(o => { const e = lay(dead, o, true); sink(e, dt, 0.075); const s = e.look; const k = T3.look(s ? s.st : 'crs'); O.iA.fill(0); O.iB[0] = 0.55; O.iB[1] = 0.1; O.iB[2] = k.type; O.iB[3] = e.seed; for (let i = 0; i < 3; i++) { O.iC[i] = k.a[i]; O.iD[i] = k.b[i]; } O.iC[3] = 0.4; O.iD[3] = 1; O.iE[0] = 2; O.iE[1] = O.iE[2] = O.iE[3] = 0; if (m1.n < MAX1) put(m1, e, O); });
     tk.shells.forEach(o => { const e = lay(shells, o, false); sink(e, dt, 0.1); O.iA.fill(0); O.iB[0] = 0.42; O.iB[1] = 0; O.iB[2] = 1; O.iB[3] = e.seed; O.iC.fill(0.8); O.iD.fill(0.9); O.iD[3] = 1; O.iE[0] = 1; O.iE[1] = O.iE[2] = O.iE[3] = 0; if (ms.n < MAXS) put(ms, e, O); });
     if (tick % 200 === 0) { [[shells, tk.shells], [dead, tk.dead]].forEach(([m, l]) => m.forEach((e, id) => { if (!l.some(o => o.id === id)) m.delete(id); })); }
-    [m0, m1, me, ms].forEach(flush);
+    all.forEach(flush);
   }
   const cell = new Map();
   function apart() {
