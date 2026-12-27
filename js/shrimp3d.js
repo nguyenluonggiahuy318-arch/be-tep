@@ -367,7 +367,7 @@
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=normal; vec3 sPos=position; shrimpDeform(sPos,objectNormal);' + seedVary)
       .replace('#include <begin_vertex>', 'vec3 transformed=sPos; vWp=(modelMatrix*instanceMatrix*vec4(sPos,1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + T3.FRAG + '\nvarying vec3 vWp; uniform sampler2D uCaus; uniform float uCausK; uniform float uGlow; uniform vec3 uBack; uniform vec3 uSunW; uniform vec3 uSunC; uniform vec3 uHaze; uniform float uHazeK; uniform vec3 uTank; uniform float uWaterY;')
+      .replace('#include <common>', (T3.lite && T3.lite() ? '#undef SHADOWMAP_TYPE_PCF_SOFT\n' : '') + '#include <common>\n' + T3.FRAG + '\nvarying vec3 vWp; uniform sampler2D uCaus; uniform float uCausK; uniform float uGlow; uniform vec3 uBack; uniform vec3 uSunW; uniform vec3 uSunC; uniform vec3 uHaze; uniform float uHazeK; uniform vec3 uTank; uniform float uWaterY;')
       .replace('#include <color_fragment>', 'float sRough,sTrans; diffuseColor.rgb=shrimpAlbedo(sRough,sTrans);' + (caust === 2 ? 'diffuseColor.a=.62-.3*step(4.5,vSP.x)*step(vSP.x,6.5);' : ''))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=sRough;')
       .replace('#include <emissivemap_fragment>', `
@@ -387,14 +387,14 @@
   T3.material = (THREE, U) => {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.34, metalness: 0, envMapIntensity: 0.9 });
     m.onBeforeCompile = s => T3.patch(s, U, true);
-    m.customProgramCacheKey = () => 'shrimp';
+    m.customProgramCacheKey = () => 'shrimp' + (T3.lite && T3.lite() ? 1 : 0);
     return m;
   };
   /* vỏ lột: mỏng, trong mờ */
   T3.shellMaterial = (THREE, U) => {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.34, metalness: 0, envMapIntensity: 1.1, transparent: true, side: THREE.DoubleSide });
     m.onBeforeCompile = s => T3.patch(s, U, 2);
-    m.customProgramCacheKey = () => 'shell';
+    m.customProgramCacheKey = () => 'shell' + (T3.lite && T3.lite() ? 1 : 0);
     return m;
   };
   T3.depthMaterial = (THREE, U) => {

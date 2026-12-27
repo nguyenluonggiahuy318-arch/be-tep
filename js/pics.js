@@ -49,7 +49,7 @@
   P.run = dt => {
     if (!V.ok || V.lost) return false; let used = false;
     for (let i = 0; i < 2 && queue.length; i++) { const q = queue.shift(); let u = ''; try { u = render(q.k); } catch (e) { console.warn('pic', q.k, e.message); u = 'data:,'; } if (u) { cache.set(q.k, u); q.cb && q.cb(q.k, u); used = true; } }
-    if (P.live && P.live.cv.isConnected) { lt += dt; P.live.t += dt; if (lt > 0.03) { lt = 0; const o = P.live, t = o.t; if (!o.drag) o.yaw += (-0.42 + 0.34 * Math.sin(t * 0.45) - o.yaw) * Math.min(1, dt * 3); U2.uTime = V.U.uTime; P.draw(o.cv, o.s, { yaw: o.yaw }); used = true; } }
+    if (P.live && P.live.cv.isConnected) { lt += dt; P.live.t += dt; if (lt > (V.lite.on ? 0.12 : 0.03)) { lt = 0; const o = P.live, t = o.t; if (!o.drag) o.yaw += (-0.42 + 0.34 * Math.sin(t * 0.45) - o.yaw) * Math.min(1, dt * 3); U2.uTime = V.U.uTime; P.draw(o.cv, o.s, { yaw: o.yaw }); used = true; } }
     return used;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

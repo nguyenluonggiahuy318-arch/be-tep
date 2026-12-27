@@ -136,7 +136,7 @@
     const r = rng(seed * 77 + 5), cuts = [];
     const round = base === 'soil' ? 0.55 : base === 'coral' ? 0.2 : 0.75;
     for (let i = 0; i < 7; i++) { const a = r() * TAU, y = r() * 2 - 1, q = Math.sqrt(1 - y * y); cuts.push([q * Math.cos(a), y, q * Math.sin(a), 0.72 + r() * 0.2]); }
-    const b = blob(THREE, det || 2, n => {
+    const b = blob(THREE, det ?? 2, n => {
       let R = 1 + 0.16 * vn(n[0] * 1.4 + seed * 9, n[1] * 1.4, n[2] * 1.4) + 0.06 * vn(n[0] * 3.3, n[1] * 3.3 + seed * 5, n[2] * 3.3);
       cuts.forEach(c => { const d = n[0] * c[0] + n[1] * c[1] + n[2] * c[2]; if (d * R > c[3]) R = mix(c[3] / d, R, round); });
       if (base === 'coral') R *= 1 + 0.18 * vn(n[0] * 2.6, n[1] * 2.6 + seed * 3, n[2] * 2.6);

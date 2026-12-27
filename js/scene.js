@@ -7,15 +7,16 @@
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   let THREE, R, scene, cam, cv, TK = null, GR = null, key, hemi, rim, matl = {}, noise;
   let Lay = null; /* nhóm dựng theo bể */
+  const N = (V.lite = { on: false, cap: 1.2e6 }); /* cách vẽ nhẹ, xem lite.js */
   const U = (V.U = {});
   const SUN = [-0.34, 1, 0.42];
 
   /* ---------- shader dùng chung cho cây, đá, gỗ, sỏi ---------- */
   const HEADF = `#include <common>
-  varying vec3 vWp; varying vec3 vLp; uniform float uTime; uniform sampler2D uCaus; uniform float uCausK; uniform sampler2D uNoise; uniform float uAlg; uniform float uMulm; uniform float uWaterY; uniform vec3 uBack; uniform vec3 uSunW; uniform vec3 uSunC; uniform vec3 uHaze; uniform float uHazeK; uniform vec3 uTank; uniform float uDim;`;
+  varying vec3 vWp; varying vec3 vLp; uniform float uTime; uniform sampler2D uCaus; uniform float uCausK; uniform sampler2D uNoise; uniform float uAlg; uniform float uMulm; uniform float uWaterY; uniform vec3 uBack; uniform vec3 uSunW; uniform vec3 uSunC; uniform vec3 uHaze; uniform float uHazeK; uniform vec3 uTank; uniform float uDim; uniform float uLite;`;
   const patch = (m, k) => {
     m.onBeforeCompile = s => {
-      for (const n of ['uTime', 'uCaus', 'uCausK', 'uNoise', 'uAlg', 'uMulm', 'uWaterY', 'uBack', 'uSunW', 'uSunC', 'uHaze', 'uHazeK', 'uTank', 'uLM', 'uLMax']) s.uniforms[n] = U[n];
+      for (const n of ['uTime', 'uCaus', 'uCausK', 'uNoise', 'uAlg', 'uMulm', 'uWaterY', 'uBack', 'uSunW', 'uSunC', 'uHaze', 'uHazeK', 'uTank', 'uLM', 'uLMax', 'uLite']) s.uniforms[n] = U[n];
       s.uniforms.uDim = { value: k.dim || 1 };
       if (m.userData.u) Object.assign(s.uniforms, m.userData.u);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
@@ -27,7 +28,7 @@
         #else
           vWp=(modelMatrix*vec4(transformed,1.)).xyz;
         #endif`);
-      let f = s.fragmentShader.replace('#include <common>', HEADF + (k.sway || k.uv ? 'varying vec4 vS;' : '') + (k.peb ? 'flat varying float vId; uniform sampler2D uLM; uniform float uLMax;' : '') + (k.food ? 'uniform float uE; uniform float uSeed; uniform float uKind;' : ''));
+      let f = s.fragmentShader.replace('#include <common>', (k.food && N.on ? '#undef SHADOWMAP_TYPE_PCF_SOFT\n' : '') + HEADF + (k.sway || k.uv ? 'varying vec4 vS;' : '') + (k.peb ? 'flat varying float vId; uniform sampler2D uLM; uniform float uLMax;' : '') + (k.food ? 'uniform float uE; uniform float uSeed; uniform float uKind;' : ''));
       f = f.replace('#include <color_fragment>', `#include <color_fragment>
         vec3 wn=normalize((vec4(vNormal,0.)*viewMatrix).xyz); float sunV=1.,aoV=1.,rgh=roughness; vec2 bg=vec2(0.);` + (k.peb ? PEB : k.rock ? ROCK : k.food ? FOOD : k.leaf ? 'aoV=mix(.34,1.,smoothstep(-.3,4.2,vLp.y)); sunV=mix(.55,1.,smoothstep(-.3,2.4,vLp.y));' + (k.vein ? VEIN : '') : ''));
       f = f.replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(rgh,.05,1.);');
@@ -38,11 +39,13 @@
         reflectedLight.directDiffuse*=cs*sunV; reflectedLight.directSpecular*=cs*sunV; reflectedLight.indirectDiffuse*=aoV; reflectedLight.indirectSpecular*=aoV;
         ${k.leaf ? 'float lit=max(dot(-normalize(normal),normalize((viewMatrix*vec4(uSunW,0.)).xyz)),0.); totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.12,1.05,.55)*(uBack*.13+uSunC*.30*lit*cs)*aoV;' : ''}`);
       f = f.replace('#include <opaque_fragment>', `
-        { float hz=clamp((uTank.z*.5-vWp.z)/uTank.z,0.,1.); outgoingLight=mix(outgoingLight,uHaze,uHazeK*hz*hz*und); outgoingLight*=uDim; }
-        #include <opaque_fragment>`);
+        float hz=clamp((uTank.z*.5-vWp.z)/uTank.z,0.,1.); hz*=hz*uHazeK*und; outgoingLight=mix(outgoingLight,uHaze,hz); outgoingLight*=uDim;
+        #include <opaque_fragment>
+        /* vẽ tấm nền: kênh alpha ghi phần ánh sáng chiếu thẳng, để vân sáng và bóng tép phủ lên sau chỉ tác động đúng chỗ được chiếu */
+        if(uLite>.5){ vec3 lw=vec3(.3,.6,.1); gl_FragColor.a=clamp(dot(reflectedLight.directDiffuse+reflectedLight.directSpecular,lw)*(1.-hz)*uDim/(dot(outgoingLight,lw)+1e-4),0.,1.)*und; }`);
       s.fragmentShader = f;
     };
-    m.customProgramCacheKey = () => 'tep' + JSON.stringify(k);
+    m.customProgramCacheKey = () => 'tep' + JSON.stringify(k) + (k.food && N.on ? 1 : 0);
     m.userData.k = k; return m;
   };
   const SWAY = `{ vec3 o0=(modelMatrix*vec4(0.,0.,0.,1.)).xyz; float sa=uTime*.95+aS.y+o0.x*.5+o0.z*.35; transformed.x+=(sin(sa)*.19+sin(sa*2.3+1.)*.055)*aS.x; transformed.z+=cos(sa*.8+aS.y)*.13*aS.x; }`;
@@ -88,14 +91,16 @@
     Object.assign(U, {
       uTime: { value: 0 }, uPx: { value: 0.001 }, uCaus: { value: null }, uCausK: { value: 1 }, uGlow: { value: 1 }, uNoise: { value: noise }, uAlg: { value: 0 }, uMulm: { value: 0 }, uWaterY: { value: 20 },
       uBack: { value: new THREE.Color(0.6, 0.75, 0.8) }, uSunW: { value: new THREE.Vector3(...SUN).normalize() }, uSunC: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.3, 0.5, 0.55) }, uHazeK: { value: 0.3 },
-      uTank: { value: new THREE.Vector3(36, 24, 24) }, uLM: { value: null }, uLMax: { value: 8 }, uK: { value: 1 }, uC0: { value: new THREE.Color() }, uC1: { value: new THREE.Color() }, uC2: { value: new THREE.Color() }, uTur: { value: 0 }, uRay: { value: 1 }, uNight: { value: 0 }
+      uTank: { value: new THREE.Vector3(36, 24, 24) }, uLM: { value: null }, uLMax: { value: 8 }, uK: { value: 1 }, uC0: { value: new THREE.Color() }, uC1: { value: new THREE.Color() }, uC2: { value: new THREE.Color() }, uTur: { value: 0 }, uRay: { value: 1 }, uNight: { value: 0 }, uLite: { value: 0 }
     });
     key = new THREE.DirectionalLight('#fff', 3.2); key.castShadow = true; key.shadow.mapSize.set(1536, 1536); key.shadow.bias = -0.0007; key.shadow.normalBias = 0.035; scene.add(key, key.target);
     hemi = new THREE.HemisphereLight('#dff0f4', '#5a4636', 1); scene.add(hemi);
     rim = new THREE.DirectionalLight('#cfe8ee', 0.9); rim.position.set(0.25, 0.55, -1).multiplyScalar(60); scene.add(rim);
-    environment(); caustics(); materials(); room();
+    /* lớp 0: cảnh đứng yên; lớp 3: tép, mồi, bọt khí; lớp 4: tia nắng. Cách vẽ nhẹ vẽ riêng từng lớp. */
+    cam.layers.enable(3); cam.layers.enable(4); [key, hemi, rim].forEach(l => l.layers.enable(3)); V.key = key; V.hemi = hemi; V.cv = cv;
+    environment(); caustics(); materials(); room(); V.lite && V.lite.init();
     V.ok = true; V.quality(opt.q || 'auto'); V.life && V.life.init(V, THREE);
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); V.lost = true; }); canvas.addEventListener('webglcontextrestored', () => { V.lost = false; if (TK) { const t = TK; TK = null; V.setTank(t); } });
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); V.lost = true; }); canvas.addEventListener('webglcontextrestored', () => { V.lost = false; Q.busy = false; /* ảnh vẽ sẵn trong card đồ họa đã mất, phải vẽ lại */ environment(); if (Lay) { Lay.peb.forEach(P => { P.hi.instanceMatrix.array.set(P.M); P.hi.instanceMatrix.needsUpdate = true; P.hi.count = P.n; P.lo.count = 0; }); Lay.pv = null; bakeLight(); } N.reset && N.reset(); });
     return true;
   };
 
@@ -118,7 +123,7 @@
       vertexShader: `uniform float t; varying float vI; vec2 d; vec3 H; vec2 p; void w(vec2 k,float a,float o,float f){ float q=6.28318*dot(k,p)+o*t+f; d-=a*6.28318*k*sin(q); H-=a*39.478*vec3(k.x*k.x,k.y*k.y,k.x*k.y)*cos(q); }
         void main(){ p=position.xy; d=vec2(0.); H=vec3(0.); ${body} float D=1.05; float det=(1.+D*H.x)*(1.+D*H.y)-D*D*H.z*H.z; vI=1./max(abs(det),.16); gl_Position=vec4((p+D*d)*2.-1.,0.,1.); }`,
       fragmentShader: 'varying float vI; void main(){ gl_FragColor=vec4(vec3(vI*.23),1.); }' });
-    const m = new THREE.Mesh(g, cM); m.frustumCulled = false; cS = new THREE.Scene(); cS.add(m); cC = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const m = new THREE.Mesh(g, cM), lo = new THREE.PlaneGeometry(1.6, 1.6, 72, 72); lo.translate(0.5, 0.5, 0); m.userData.g = [g, lo]; m.frustumCulled = false; cS = new THREE.Scene(); cS.add(m); cC = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   }
 
   function materials() {
@@ -128,6 +133,7 @@
     matl.rock = std({ rock: 1 }, { roughness: 0.72, envMapIntensity: 0.45 });
     matl.bark = std({ rock: 1 }, { roughness: 0.68, envMapIntensity: 0.4 });
     matl.peb = std({ peb: 1 }, { vertexColors: false, roughness: 0.5, envMapIntensity: 0.55 });
+    matl.pre = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     matl.gear = std({ gear: 1 }, { roughness: 0.42, envMapIntensity: 0.7 });
     matl.sponge = std({ rock: 1 }, { roughness: 0.95, envMapIntensity: 0.25 });
     matl.glass = new THREE.MeshStandardMaterial({ color: '#dff6f4', roughness: 0.06, metalness: 0, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2.2 });
@@ -176,21 +182,25 @@
   }
 
   /* ---------- chất lượng ---------- */
-  const Q = (V.q = { level: 2, dpr: 1, auto: true, soft: false, cost: 0, t0: 0, hot: 0, seen: 0, away: false, busy: false, over: 0, n: 0 });
+  const Q = (V.q = { level: 2, dpr: 1, auto: true, soft: false, cost: 0, t0: 0, hot: 0, seen: 0, away: false, busy: false, over: 0, n: 0, pre: true });
   /* Máy không có tăng tốc đồ họa thì trình duyệt vẽ 3D bằng CPU, chậm hơn vài chục lần */
   function slowGL() {
     try {
       const mk = o => root.document.createElement('canvas').getContext('webgl2', o), fast = mk({ failIfMajorPerformanceCaveat: true }), g = fast || mk({}); if (!g) return false;
-      const x = g.getExtension('WEBGL_debug_renderer_info'), n = String((x && g.getParameter(x.UNMASKED_RENDERER_WEBGL)) || g.getParameter(g.RENDERER) || ''), l = g.getExtension('WEBGL_lose_context'); l && l.loseContext();
+      const x = g.getExtension('WEBGL_debug_renderer_info'), n = String((x && g.getParameter(x.UNMASKED_RENDERER_WEBGL)) || g.getParameter(g.RENDERER) || ''), l = g.getExtension('WEBGL_lose_context'); l && l.loseContext(); Q.gpu = n;
       return !fast || /swiftshader|llvmpipe|softpipe|basic render|software/i.test(n);
     } catch (e) { return false; }
   }
-  V.quality = q => { Q.auto = q === 'auto'; if (q !== 'auto') Q.level = { low: 0, mid: 1, high: 2 }[q] ?? 2; else if (Q.soft) Q.level = 0; Q.cost = Q.over = 0; Q.last = null; Q.skip = 2; applyQ(); };
+  /* điện thoại tự loại phần bị che trước khi tô màu, vẽ trước độ sâu chỉ thêm việc */
+  Q.pre = !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
+  V.quality = q => { Q.pick = q; Q.auto = q === 'auto'; Q.level = { low: 0, mid: 1, high: 2 }[q] ?? 2; lite(Q.soft || q === 'low'); };
+  const lite = on => { if (N.set) N.set(on, Q.pick); if (Lay) Lay.pv = null; Q.cost = Q.over = 0; Q.last = null; Q.skip = 2; applyQ(); };
+  V.requal = () => applyQ();
   function applyQ() {
     /* trần số điểm ảnh: màn hình lớn không được kéo theo khối lượng vẽ lớn */
-    const dpr = root.devicePixelRatio || 1, w = cv.clientWidth || root.innerWidth, h = cv.clientHeight || root.innerHeight, cap = Q.soft ? [0.3e6, 0.6e6, 1.2e6][Q.level] : [1e6, 1.6e6, 2.8e6][Q.level];
-    Q.dpr = Math.min(dpr, [1, 1.5, 2][Q.level], Math.sqrt(cap / Math.max(1, w * h))); R.setPixelRatio(Q.dpr);
-    const sh = [768, 1024, 1536][Q.level]; if (key.shadow.mapSize.x !== sh) { key.shadow.mapSize.set(sh, sh); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
+    const dpr = root.devicePixelRatio || 1, w = cv.clientWidth || root.innerWidth, h = cv.clientHeight || root.innerHeight, cap = N.on ? N.cap : [1e6, 1.6e6, 2.8e6][Q.level];
+    Q.dpr = Math.min(dpr, N.on ? 2 : [1, 1.5, 2][Q.level], Math.sqrt(cap / Math.max(1, w * h))); R.setPixelRatio(Q.dpr);
+    const sh = N.on ? 1536 : [768, 1024, 1536][Q.level]; if (key.shadow.mapSize.x !== sh) { key.shadow.mapSize.set(sh, sh); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
     V.resize(true);
   }
   V.resize = force => {
@@ -199,7 +209,7 @@
   };
   /* chừa chỗ cho bảng điều khiển: dời tâm cảnh sang phần còn trống */
   V.pad = { r: 0, b: 0, t: 0 }; const pd = { x: 0, y: 0 };
-  const offset = dt => { const x = V.pad.r / 2, y = (V.pad.b - V.pad.t) / 2, k = 1 - Math.exp(-dt * 7); pd.x += (x - pd.x) * k; pd.y += (y - pd.y) * k; if (Math.abs(pd.x) < 0.4 && Math.abs(pd.y) < 0.4 && !x && !y) { if (cam.view && cam.view.enabled) cam.clearViewOffset(); } else cam.setViewOffset(V.w, V.h, pd.x, pd.y, V.w, V.h); };
+  const offset = dt => { const x = V.pad.r / 2, y = (V.pad.b - V.pad.t) / 2, k = 1 - Math.exp(-dt * 7); pd.x += (x - pd.x) * k; pd.y += (y - pd.y) * k; if (Math.abs(x - pd.x) < 0.3) pd.x = x; if (Math.abs(y - pd.y) < 0.3) pd.y = y; if (Math.abs(pd.x) < 0.4 && Math.abs(pd.y) < 0.4 && !x && !y) { if (cam.view && cam.view.enabled) cam.clearViewOffset(); } else cam.setViewOffset(V.w, V.h, pd.x, pd.y, V.w, V.h); };
   /* ---------- nhịp vẽ ----------
      Bể tép không cần vẽ dồn dập: tối đa 30 hình mỗi giây, cửa sổ nằm phía sau thì chậm hơn nữa.
      Mỗi hình được đo xem tốn bao lâu, rồi máy luôn được nghỉ phần lớn thời gian giữa hai hình. */
@@ -207,17 +217,18 @@
   V.poke = () => { Q.seen = clock(); Q.hot = Q.seen + 900; Q.away = false; };
   V.away = on => { Q.away = on; };
   V.wait = () => {
-    if (!V.ok) return 100; const t = clock(), hot = t < Q.hot, idle = t - Q.seen > 180000, fps = Q.soft ? (Q.away ? 2 : idle ? 5 : 10) : Q.away ? 8 : hot && Q.cost < 9 ? 60 : idle ? 20 : 30, share = Q.soft ? (Q.away ? 0.1 : 0.25) : Q.away ? 0.15 : 0.45;
-    return Math.max(1000 / fps, Q.cost / share) - (t - Q.t0);
+    if (!V.ok) return 100; const t = clock(), hot = t < Q.hot, idle = t - Q.seen > 180000; if (N.on) return N.wait(hot, idle, Q.away) - (t - Q.t0);
+    const fps = Q.away ? 8 : hot && Q.cost < 9 ? 60 : idle ? 20 : 30; return Math.max(1000 / fps, Q.cost / (Q.away ? 0.15 : 0.45)) - (t - Q.t0);
   };
   V.busy = () => Q.busy;
   /* đặt mốc vào cuối hàng đợi của bộ vẽ, mốc báo xong lúc nào là hình thật sự vẽ xong lúc đó */
   const gauge = t0 => {
-    const gl = R.getContext(), end = c => { /* lấy số giữa của ba lần đo gần nhất, bỏ mấy hình đầu còn đang dựng shader */ if (Q.skip > 0) { Q.skip--; return; } Q.last = [...(Q.last || []).slice(-2), c]; Q.cost = Q.last.slice().sort((a, b) => a - b)[Q.last.length >> 1]; tune(); }; if (!gl.fenceSync) return end(clock() - t0); if (Q.busy || (!Q.soft && Q.cost && Q.n++ % 8)) return;
+    const gl = R.getContext(), end = c => { if (N.on) { Q.cost = c; N.done(c); return; } /* lấy số giữa của ba lần đo gần nhất, bỏ mấy hình đầu còn đang dựng shader */ if (Q.skip > 0) { Q.skip--; return; } Q.last = [...(Q.last || []).slice(-2), c]; Q.cost = Q.last.slice().sort((a, b) => a - b)[Q.last.length >> 1]; tune(); }; if (!gl.fenceSync) return end(clock() - t0); if (Q.busy || (!N.on && Q.cost && Q.n++ % 8)) return;
     const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!s) return; gl.flush(); Q.busy = true; let k = 0;
     const look = () => { const r = gl.clientWaitSync(s, 0, 0); if (r === gl.TIMEOUT_EXPIRED && k++ < 2500) { root.setTimeout(look, 2); return; } gl.deleteSync(s); Q.busy = false; if (r !== gl.WAIT_FAILED && !root.document.hidden) end(clock() - t0); }; root.setTimeout(look, 0);
   };
-  const tune = () => { if (!Q.auto || root.document.hidden || Q.level === 0) return; if (Q.cost > 15) { if (++Q.over > 5) { Q.level--; Q.over = Q.cost = 0; Q.last = null; Q.skip = 2; applyQ(); } } else Q.over = Math.max(0, Q.over - 1); };
+  /* vẽ chưa kịp thì hạ dần độ nét, hạ hết mức vẫn nặng thì chuyển sang cách vẽ nhẹ */
+  const tune = () => { if (!Q.auto || root.document.hidden) return; if (Q.cost > [26, 22, 15][Q.level]) { if (++Q.over > 5) { if (Q.level) { Q.level--; Q.over = Q.cost = 0; Q.last = null; Q.skip = 2; applyQ(); } else lite(true); } } else Q.over = Math.max(0, Q.over - 1); };
 
   /* ---------- dựng bể ---------- */
   const drop = o => o.traverse(c => { if (c.geometry && !c.geometry.userData.keep) c.geometry.dispose(); if (c.material && c.material.userData && c.material.userData.own) c.material.dispose(); if (c.isInstancedMesh) c.dispose(); });
@@ -226,16 +237,18 @@
   V.setTank = (tk, force) => {
     if (!V.ok) { TK = tk; return; }
     const sig = tk.id + ':' + tk.size + ':' + tk.base; if (Lay && Lay.sig === sig && !force) { TK = tk; return; }
-    if (Lay) { scene.remove(Lay.g); drop(Lay.g); }
+    if (Lay) { scene.remove(Lay.g); drop(Lay.g); } N.reset && N.reset();
     TK = tk; GR = V.ground = W.ground(tk); const g = new THREE.Group(); Lay = V.lay = { sig, g, deco: new Map(), food: new Map(), gear: null, gsig: '', walk: null }; scene.add(g);
     U.uTank.value.set(GR.w, GR.h, GR.d);
     /* sỏi */
     const P = W.PAL[tk.base], vs = 3, list = W.scatter(GR, tk.base, vs), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
     matl.peb.roughness = P.rough; [matl.deep, matl.mgr].forEach(m => { [P.a[0], P.a[1], P.a[4] || P.a[2], P.b[0]].forEach((h, i) => m.uniforms['c' + i].value.setRGB(...W.lin(h), THREE.LinearSRGBColorSpace)); m.uniforms.uR.value = 1.12 * P.r * Math.pow(GR.k, 0.9); });
     let top = 0, id = 0; Lay.peb = []; list.forEach((L, i) => {
-      const n = L.length, M = new Float32Array(n * 16), K = new Float32Array(n * 3), I = new Float32Array(n), mk = det => { const geo = W.pebbleGeo(THREE, i + 1, tk.base, det); geo.setAttribute('aId', new THREE.InstancedBufferAttribute(new Float32Array(n), 1)); const im = new THREE.InstancedMesh(geo, matl.peb, n); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); im.receiveShadow = true; im.frustumCulled = false; im.layers.enable(1); g.add(im); return im; };
+      const n = L.length, M = new Float32Array(n * 16), K = new Float32Array(n * 3), I = new Float32Array(n), mk = det => { const geo = W.pebbleGeo(THREE, i + 1, tk.base, det); geo.setAttribute('aId', new THREE.InstancedBufferAttribute(new Float32Array(n), 1)); const im = new THREE.InstancedMesh(geo, matl.peb, n); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); im.receiveShadow = true; im.frustumCulled = false; im.layers.enable(1); im.renderOrder = 0.5; g.add(im);
+        /* vẽ trước độ sâu của sỏi, để mỗi điểm ảnh chỉ phải tính màu một lần thay vì tính cho mọi viên chồng lên nhau */
+        const u = (im.userData.pre = new THREE.InstancedMesh(geo, matl.pre, n)); u.instanceMatrix = im.instanceMatrix; u.frustumCulled = false; u.renderOrder = -2; g.add(u); return im; };
       L.forEach((a, j) => { e.set(a[3], a[4], a[5]); q.setFromEuler(e); m4.compose(p.set(a[0], a[1], a[2]), q, s.set(a[6], a[7], a[8])); m4.toArray(M, j * 16); col.setRGB(a[9][0], a[9][1], a[9][2]); K.set([col.r, col.g, col.b], j * 3); I[j] = id++; top = Math.max(top, a[1] + a[7]); });
-      const hi = mk(2), lo = mk(1); hi.instanceMatrix.array.set(M); hi.instanceColor.array.set(K); hi.geometry.attributes.aId.array.set(I); lo.count = 0; Lay.peb.push({ M, K, I, n, hi, lo });
+      const hi = mk(2), lo = mk(1); hi.instanceMatrix.array.set(M); hi.instanceColor.array.set(K); hi.geometry.attributes.aId.array.set(I); lo.count = 0; const mid = lo.geometry, xs = W.pebbleGeo(THREE, i + 1, tk.base, 0); xs.setAttribute('aId', mid.attributes.aId); Lay.peb.push({ M, K, I, n, hi, lo, mid, xs });
     }); Lay.pv = null;
     const dp = new THREE.Mesh(W.deepGeo(THREE, GR), matl.deep); dp.layers.enable(1); dp.renderOrder = 1; g.add(dp);
     U.uLMax.value = Math.ceil(top + 1.5);
@@ -284,16 +297,17 @@
   };
 
   /* Sỏi: viên gần dùng lưới mịn, viên xa lưới thô, viên ngoài khung thì bỏ */
-  function pebbles() {
-    const p = cam.position, m = cam.matrixWorldInverse.elements, o = Lay.pv; let ch = !o; if (o) for (let i = 0; i < 16; i++) if (Math.abs(m[i] - o[i]) > (i > 11 ? 0.35 : 0.012)) { ch = true; break; }
-    if (!ch) return; Lay.pv = m.slice ? m.slice() : Array.from(m); const ty = Math.tan((cam.fov * Math.PI) / 360), tx = ty * cam.aspect, px = 1 / U.uPx.value, near = [17, 13, 9][Q.level], mg = 1.7; void p;
+  function pebbles(k, level, px, force) {
+    const m = k.matrixWorldInverse.elements, p = k.projectionMatrix.elements, o = Lay.pv; let ch = force || !o; if (!ch) for (let i = 0; i < 16; i++) if (Math.abs(m[i] - o[i]) > (i > 11 ? 0.35 : 0.012)) { ch = true; break; }
+    if (!ch) return; Lay.pv = force ? null : Array.from(m); /* mức -1: tấm nền thô lúc máy quay đang chạy, mọi viên đều dùng lưới thô nhất */ const near = level < 0 ? 1e9 : [17, 13, 9][level], mx = 1.7 * p[0], my = 1.7 * p[5];
     Lay.peb.forEach(P => {
       let a = 0, b = 0; const M = P.M, h = P.hi, l = P.lo, hm = h.instanceMatrix.array, lm = l.instanceMatrix.array, hc = h.instanceColor.array, lc = l.instanceColor.array, hi = h.geometry.attributes.aId.array, li = l.geometry.attributes.aId.array;
-      for (let j = 0; j < P.n; j++) { const q = j * 16, x = M[q + 12], y = M[q + 13], z = M[q + 14], d = -(m[2] * x + m[6] * y + m[10] * z + m[14]); if (d < -1) continue; const X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13]; if (Math.abs(X) > d * tx + mg || Math.abs(Y) > d * ty + mg) continue;
-        const r = Math.hypot(M[q], M[q + 1], M[q + 2]), big = (r * px) / Math.max(1, d) > near; const tm = big ? hm : lm, tc = big ? hc : lc, ti = big ? hi : li, k = big ? a++ : b++; for (let i = 0; i < 16; i++) tm[k * 16 + i] = M[q + i]; tc[k * 3] = P.K[j * 3]; tc[k * 3 + 1] = P.K[j * 3 + 1]; tc[k * 3 + 2] = P.K[j * 3 + 2]; ti[k] = P.I[j]; }
-      h.count = a; l.count = b; [h, l].forEach(e => { e.instanceMatrix.needsUpdate = true; e.instanceColor.needsUpdate = true; e.geometry.attributes.aId.needsUpdate = true; e.visible = e.count > 0; });
+      for (let j = 0; j < P.n; j++) { const q = j * 16, x = M[q + 12], y = M[q + 13], z = M[q + 14], d = -(m[2] * x + m[6] * y + m[10] * z + m[14]); if (d < -1) continue; const X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13]; if (Math.abs(p[0] * X - p[8] * d) > d + mx || Math.abs(p[5] * Y - p[9] * d) > d + my) continue;
+        const r = Math.hypot(M[q], M[q + 1], M[q + 2]), big = r / (px * Math.max(1, d)) > near; const tm = big ? hm : lm, tc = big ? hc : lc, ti = big ? hi : li, k = big ? a++ : b++; for (let i = 0; i < 16; i++) tm[k * 16 + i] = M[q + i]; tc[k * 3] = P.K[j * 3]; tc[k * 3 + 1] = P.K[j * 3 + 1]; tc[k * 3 + 2] = P.K[j * 3 + 2]; ti[k] = P.I[j]; }
+      l.geometry = l.userData.pre.geometry = level < 0 ? P.xs : P.mid; h.count = a; l.count = b; [h, l].forEach(e => { e.instanceMatrix.needsUpdate = true; e.instanceColor.needsUpdate = true; e.geometry.attributes.aId.needsUpdate = true; e.visible = e.count > 0; const u = e.userData.pre; u.count = e.count; u.visible = e.visible && Q.pre; });
     });
   }
+  V.pebbles = pebbles;
 
   /* ---------- kính và nước ---------- */
   function glass(g) {
@@ -332,16 +346,16 @@
     const ln = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false })); ln.position.z = d / 2 + 0.02; ln.renderOrder = 7; g.add(ln); Lay.line = ln;
     /* tia sáng */
     Lay.rays = []; [[-0.32, 1], [-0.02, 0.8], [0.26, 0.55]].forEach(([z, k], i) => { const r = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.99, 1), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, uNoise: U.uNoise, uC0: U.uC0, uRay: U.uRay, o: { value: i * 0.37 }, k: { value: k }, sz: { value: new THREE.Vector2(w, 20) } }, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec2 u; uniform float uTime,o,k,uRay; uniform vec2 sz; uniform vec3 uC0; uniform sampler2D uNoise; void main(){ float x=u.x*sz.x+(1.-u.y)*sz.y*.2; float a=texture2D(uNoise,vec2(x*.0125+uTime*.0035+o,uTime*.006+o)).b,b=texture2D(uNoise,vec2(x*.033-uTime*.004,o+uTime*.009)).b; float r=smoothstep(.46,.86,a*.62+b*.46); r*=pow(u.y,1.25)*smoothstep(0.,.1,u.x)*smoothstep(1.,.9,u.x); gl_FragColor=vec4(uC0*r*.15*k*uRay,1.); }` })); r.position.z = z * d; r.renderOrder = 4; g.add(r); Lay.rays.push(r); });
+      fragmentShader: `varying vec2 u; uniform float uTime,o,k,uRay; uniform vec2 sz; uniform vec3 uC0; uniform sampler2D uNoise; void main(){ float x=u.x*sz.x+(1.-u.y)*sz.y*.2; float a=texture2D(uNoise,vec2(x*.0125+uTime*.0035+o,uTime*.006+o)).b,b=texture2D(uNoise,vec2(x*.033-uTime*.004,o+uTime*.009)).b; float r=smoothstep(.46,.86,a*.62+b*.46); r*=pow(u.y,1.25)*smoothstep(0.,.1,u.x)*smoothstep(1.,.9,u.x); gl_FragColor=vec4(uC0*r*.15*k*uRay,1.); }` })); r.position.z = z * d; r.renderOrder = 4; r.layers.set(4); g.add(r); Lay.rays.push(r); });
     /* hạt lơ lửng */
     const n = 95, pos = new Float32Array(n * 3), sd = new Float32Array(n), rr = W.rng(7); for (let i = 0; i < n; i++) { pos.set([rr() - 0.5, rr(), rr() - 0.5], i * 3); sd[i] = rr(); }
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('s', new THREE.BufferAttribute(sd, 1));
     Lay.motes = new THREE.Points(pg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, uPx: U.uPx, uTank: U.uTank, uWaterY: U.uWaterY, uC0: U.uC0, uK: U.uK, uTur: U.uTur, g: { value: GR.base + 1.5 } },
       vertexShader: 'attribute float s; varying float a; uniform float uTime,uPx,uWaterY,g,uTur; uniform vec3 uTank; void main(){ vec3 p=position; float t=uTime*(.006+.012*s); p.y=fract(p.y+t*.6); p.x+=sin(uTime*.12+s*40.)*.03; p.z+=cos(uTime*.1+s*70.)*.03; vec3 w=vec3(p.x*uTank.x*.96,mix(g,uWaterY-.3,p.y),p.z*uTank.z*.94); vec4 m=viewMatrix*vec4(w,1.); a=(.35+.65*s)*smoothstep(0.,.12,p.y)*smoothstep(1.,.86,p.y)*(1.+uTur*2.); gl_Position=projectionMatrix*m; gl_PointSize=clamp((.07+.15*s*s)/(-m.z*uPx),2.,46.); }',
-      fragmentShader: 'varying float a; uniform vec3 uC0; uniform float uK; void main(){ float d=length(gl_PointCoord-.5)*2.; float r=smoothstep(1.,.1,d); gl_FragColor=vec4(mix(uC0,vec3(1.),.5)*r*r*a*.55*(.35+.65*uK),1.); }' })); Lay.motes.frustumCulled = false; Lay.motes.renderOrder = 8; g.add(Lay.motes);
+      fragmentShader: 'varying float a; uniform vec3 uC0; uniform float uK; void main(){ float d=length(gl_PointCoord-.5)*2.; float r=smoothstep(1.,.1,d); gl_FragColor=vec4(mix(uC0,vec3(1.),.5)*r*r*a*.55*(.35+.65*uK),1.); }' })); Lay.motes.frustumCulled = false; Lay.motes.renderOrder = 8; Lay.motes.layers.set(3); g.add(Lay.motes);
     const bn = 46, bp = new Float32Array(bn * 3); for (let i = 0; i < bn; i++) bp.set([rr(), rr(), rr()], i * 3); const bgx = new THREE.BufferGeometry(); bgx.setAttribute('position', new THREE.BufferAttribute(bp, 3));
     Lay.bub = new THREE.Points(bgx, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uPx: U.uPx, uWaterY: U.uWaterY, o: { value: new THREE.Vector3() }, on: { value: 1 }, uC0: U.uC0, uK: U.uK }, vertexShader: 'uniform float uTime,uPx,uWaterY,on; uniform vec3 o; varying float a; void main(){ vec3 p=position; float t=fract(p.y+uTime*(.22+.1*p.x)); float e=(.25+t*1.1); vec3 w=o+vec3((p.x-.5)*e*1.7+sin(uTime*5.+p.z*30.+t*9.)*.12,(uWaterY-o.y)*t,(p.z-.5)*e*1.4); vec4 m=viewMatrix*vec4(w,1.); a=on*step(p.x,on)*smoothstep(1.,.97,t); gl_Position=projectionMatrix*m; gl_PointSize=clamp((.16+.2*fract(p.x*7.3))/(-m.z*uPx),2.,60.); }',
-      fragmentShader: 'varying float a; uniform vec3 uC0; uniform float uK; void main(){ if(a<.01) discard; vec2 q=(gl_PointCoord-.5)*2.; float d=length(q); if(d>1.) discard; float r=smoothstep(.55,.95,d)*smoothstep(1.,.93,d); float h=smoothstep(.42,.1,length(q-vec2(-.35,-.38))); gl_FragColor=vec4(mix(uC0,vec3(1.),.6)*(.45+.55*uK),clamp(.10+r*.75+h*.95,0.,1.)*a); }' })); Lay.bub.frustumCulled = false; Lay.bub.renderOrder = 6; g.add(Lay.bub);
+      fragmentShader: 'varying float a; uniform vec3 uC0; uniform float uK; void main(){ if(a<.01) discard; vec2 q=(gl_PointCoord-.5)*2.; float d=length(q); if(d>1.) discard; float r=smoothstep(.55,.95,d)*smoothstep(1.,.93,d); float h=smoothstep(.42,.1,length(q-vec2(-.35,-.38))); gl_FragColor=vec4(mix(uC0,vec3(1.),.6)*(.45+.55*uK),clamp(.10+r*.75+h*.95,0.,1.)*a); }' })); Lay.bub.frustumCulled = false; Lay.bub.renderOrder = 6; Lay.bub.layers.set(3); g.add(Lay.bub);
   }
 
   /* ---------- cây, đá, lũa ---------- */
@@ -352,14 +366,14 @@
     TK.decor.forEach(o => {
       seen[o.id] = 1; let e = Lay.deco.get(o.id); const B = decoGeo(o.k, o.id), top = G.DECOR[o.k].top, sc = scaleOf(o), sig = o.x.toFixed(3) + ',' + o.z.toFixed(3) + ',' + (o.r || 0).toFixed(2);
       if (!e) { const m = new THREE.Mesh(B.geo, B.veins ? matl.vein : matl[B.mat]); m.castShadow = B.mat !== 'glass'; m.receiveShadow = true; if (B.mat === 'leaf') m.customDepthMaterial = matl.dep; if (B.mat === 'glass') m.renderOrder = 3; if (B.mat !== 'leaf' || B.bump) m.layers.enable(2); m.userData.id = o.id; Lay.g.add(m); e = { m, sig: '', sc: 0, o, B }; Lay.deco.set(o.id, e); dirty = true; }
-      const mv = sig !== e.sig; if (mv || Math.abs(sc - e.sc) > 0.015) {
+      const mv = sig !== e.sig; if (N.on && mv && e.sig) N.lift(e.m); if (mv || Math.abs(sc - e.sc) > 0.015) {
         const hw = GR.w / 2, hd = GR.d / 2; let x = o.x * GR.w, z = o.z * GR.d; const y = top ? U.uWaterY.value : GR.at(x, z) + (o.k === 'dish' ? 0.62 * GR.k : 0.1);
         if (B.conform && (mv || Math.abs(sc - e.sc) > 0.12 || !e.own)) { if (e.own) e.own.dispose(); e.own = conform(B.geo, x, z, o.r || 0, sc); e.m.geometry = e.own; }
-        e.m.position.set(clamp(x, -hw + 0.6, hw - 0.6), y, clamp(z, -hd + 0.6, hd - 0.6)); e.m.rotation.y = o.r || 0; e.m.scale.setScalar(sc); if (mv || Math.abs(sc - e.sc) > 0.1) dirty = true; e.sig = sig; e.sc = sc;
+        e.m.position.set(clamp(x, -hw + 0.6, hw - 0.6), y, clamp(z, -hd + 0.6, hd - 0.6)); e.m.rotation.y = o.r || 0; e.m.scale.setScalar(sc); if (mv || Math.abs(sc - e.sc) > 0.1) dirty = true; e.sig = sig; e.sc = sc; if (N.on) { if (mv) N.put(e.m); else N.stale(); }
       }
       e.o = o;
     });
-    Lay.deco.forEach((e, id) => { if (!seen[id]) { Lay.g.remove(e.m); if (e.own) e.own.dispose(); Lay.deco.delete(id); dirty = true; } });
+    Lay.deco.forEach((e, id) => { if (!seen[id]) { if (N.on) N.lift(e.m); Lay.g.remove(e.m); if (e.own) e.own.dispose(); Lay.deco.delete(id); dirty = true; } });
     if (Lay.mir) Lay.mir.forEach(M => {
       M.m.forEach((c, id) => { const e = Lay.deco.get(id); if (!e || c.geometry !== e.m.geometry) { M.g.remove(c); M.m.delete(id); } });
       Lay.deco.forEach((e, id) => { const mt = matl.mir[e.B.veins ? 'vein' : e.B.mat]; if (!mt) return; let c = M.m.get(id); if (!c) { c = new THREE.Mesh(e.m.geometry, mt); c.renderOrder = -3; M.g.add(c); M.m.set(id, c); } c.position.copy(e.m.position); c.rotation.copy(e.m.rotation); c.scale.copy(e.m.scale); c.visible = M.sd * e.m.position.x > -GR.w * 0.22; });
@@ -380,8 +394,8 @@
     if (q.filter <= 2) { const e = add(W.E.sponge(THREE, H, k), matl.sponge, sx, sy, sz); e.layers.enable(2); add(W.E.pipe(THREE, H - sy - 0.5, k), matl.glass, sx, sy, sz, { castShadow: false }); Lay.bo = [sx, sy + 6.6 * k, sz]; if (q.filter === 1) { const f = add(W.E.sponge(THREE, H, k * 0.82), matl.sponge, sx + 4 * k, GR.at(sx + 4 * k, sz) + 0.1, sz); f.layers.enable(2); } }
     if (q.filter === 2) add(W.E.hob(THREE, H, k), null, sx + 9 * k, 0, -hd);
     if (q.filter >= 3) { add(W.E.lily(THREE, H), matl.glass, -hw + 2.2, 0, -hd + 0.9, { castShadow: false }); Lay.bo = [-hw + 6.5 * k, GR.at(-hw + 6.5 * k, -hd + 2) + 0.7, -hd + 2.2]; }
-    const hx = hw - 2.2, hz = -hd + 1.35; add(W.E.heater(THREE, H, q.heater), null, hx, GR.at(hx, hz) + 1.4, hz); Lay.led = add(new THREE.SphereGeometry(0.2, 10, 8), matl.led, hx, GR.at(hx, hz) + 1.4 + Math.min(H * 0.62, 13) + 1.0, hz + 0.7, { castShadow: false });
-    Lay.fan = null; if (q.cooler < 2) { const f = new THREE.Group(), s = q.cooler ? 1.25 : 0.85; f.position.set(hw - 7 * k, H + 4.6 * s, -hd - 0.4); f.rotation.x = 0.55; f.scale.setScalar(s); const b = new THREE.Mesh(W.E.fanBody(THREE), matl.gear); Lay.fan = new THREE.Mesh(W.E.fanBlade(THREE), matl.gear); f.add(b, Lay.fan); g.add(f); } else { add(W.E.chiller(THREE), null, hw + 7, 1.6, -hd * 0.3, { scale: new THREE.Vector3(1, 1, 1).multiplyScalar(q.cooler === 3 ? 1.35 : 1) }); }
+    const hx = hw - 2.2, hz = -hd + 1.35; add(W.E.heater(THREE, H, q.heater), null, hx, GR.at(hx, hz) + 1.4, hz); Lay.led = add(new THREE.SphereGeometry(0.2, 10, 8), matl.led, hx, GR.at(hx, hz) + 1.4 + Math.min(H * 0.62, 13) + 1.0, hz + 0.7, { castShadow: false }); Lay.led.layers.set(3);
+    Lay.fan = null; if (q.cooler < 2) { const f = new THREE.Group(), s = q.cooler ? 1.25 : 0.85; f.position.set(hw - 7 * k, H + 4.6 * s, -hd - 0.4); f.rotation.x = 0.55; f.scale.setScalar(s); const b = new THREE.Mesh(W.E.fanBody(THREE), matl.gear); Lay.fan = new THREE.Mesh(W.E.fanBlade(THREE), matl.gear); Lay.fan.layers.set(3); f.add(b, Lay.fan); g.add(f); } else { add(W.E.chiller(THREE), null, hw + 7, 1.6, -hd * 0.3, { scale: new THREE.Vector3(1, 1, 1).multiplyScalar(q.cooler === 3 ? 1.35 : 1) }); }
     const ly = H + 6.5, lz = -hd * 0.15; add(W.E.lamp(THREE, GR.w, q.light), null, 0, ly, lz, { castShadow: false }); const n = [0.34, 0.72, 0.86][q.light] * GR.w; Lay.tube = add(new THREE.PlaneGeometry(n * 0.94, [1.7, 3.6, 5.4][q.light]), matl.lamp, 0, ly - 0.37, lz, { castShadow: false }); Lay.tube.rotation.x = Math.PI / 2;
     for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.22, 6.6, 0.5), null, s * (q.light ? hw + 0.2 : n * 0.36), H + 3.3, q.light ? lz : -hd - 0.3, { castShadow: false, material: matl.gear, visible: true }); if (q.light) for (const s of [-1, 1]) { const e = Math.abs(hw - n / 2); add(new THREE.BoxGeometry(e + 0.4, 0.2, 0.5), null, s * (n / 2 + e / 2), ly, lz, { castShadow: false }); }
     if (a.feeder) add(W.E.feeder(THREE), null, hw * 0.42, H + 2.6, -hd + 1.2, { castShadow: false });
@@ -389,18 +403,19 @@
     if (a.ato) add(new THREE.CylinderGeometry(0.3, 0.3, 7, 10), null, -hw + 0.8, H - 2.2, -hd * 0.2);
     if (a.doser) add(new THREE.CylinderGeometry(0.14, 0.14, 4.5, 8), null, hw - 4.6, H - 0.6, -hd + 0.6);
     g.traverse(m => { if (m.isMesh && m.geometry.attributes && !m.geometry.attributes.color && m.material !== matl.glass && m.material !== matl.led && m.material !== matl.lamp) { const c = new Float32Array(m.geometry.attributes.position.count * 3).fill(0.12); m.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3)); } });
-    Lay.g.add(g); V.rewalk();
+    Lay.g.add(g); V.rewalk(); if (N.on) N.stale();
   };
 
   /* ---------- ánh sáng theo giờ ---------- */
   const cA = {}, C3 = h => cA[h] || (cA[h] = new THREE.Color(h)), srgb = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
   const mood = { day: 1, eve: 0, night: 0 };
-  V.light = (S, tk, dt) => {
+  V.mood = mood;
+  V.light = (S, tk, dt, fix) => {
     const h = G.hour(S.t), on = G.isLit(tk, S.t) && G.powered(S), bright = S.opt.bright;
     const off = G.LIGHT_ON + tk.set.hrs, up = smooth(0, 0.7, h - G.LIGHT_ON) * (1 - smooth(-0.7, 0, h - off)), lamp = bright ? 1 : on || (h > G.LIGHT_ON && h < off && G.powered(S)) ? Math.max(0.15, up) : 0;
     const roomL = bright ? 1 : smooth(5, 7.5, h) * (1 - smooth(21, 22.5, h)), k = 1 - Math.exp(-dt * 2.2);
-    mood.lamp = mood.lamp === undefined || dt > 5 ? lamp : mix(mood.lamp, lamp, k); mood.room = mood.room === undefined || dt > 5 ? roomL : mix(mood.room, roomL, k);
-    const L = mood.lamp, Rm = mood.room * (1 - L), N = (1 - L) * (1 - mood.room), lum = 0.84 + 0.22 * G.eq(tk, 'light').lum, tone = C3(G.TONES[tk.set.tone || 0][1]);
+    if (!fix) { mood.lamp = mood.lamp === undefined || dt > 5 ? lamp : mix(mood.lamp, lamp, k); mood.room = mood.room === undefined || dt > 5 ? roomL : mix(mood.room, roomL, k); }
+    const md = fix || mood, L = md.lamp, Rm = md.room * (1 - L), N = (1 - L) * (1 - md.room), lum = 0.84 + 0.22 * G.eq(tk, 'light').lum, tone = C3(G.TONES[tk.set.tone || 0][1]);
     U.uNight.value = N; V.nightK = N;
     key.color.setRGB(tone.r * L + 1.0 * Rm + 0.36 * N, tone.g * L + 0.78 * Rm + 0.55 * N, tone.b * L + 0.52 * Rm + 1.0 * N); key.intensity = 3.5 * L * lum + 1.75 * Rm + 1.05 * N;
     hemi.intensity = 1.0 * L + 0.62 * Rm + 0.42 * N; hemi.color.setRGB(0.80 * L + 0.95 * Rm + 0.38 * N, 0.93 * L + 0.83 * Rm + 0.55 * N, 0.96 * L + 0.68 * Rm + 0.95 * N); hemi.groundColor.setRGB(0.32 * L + 0.24 * Rm + 0.05 * N, 0.235 * L + 0.16 * Rm + 0.07 * N, 0.17 * L + 0.11 * Rm + 0.13 * N);
@@ -438,33 +453,54 @@
   const v3 = {};
   function camera(dt) {
     const g = C.g, c = C.c; if (!g) return; C.idle = (C.idle || 0) + dt; const T = V.life && (C.mode === 'follow' || C.eye) ? V.life.focus() : null;
-    if (T) { g.x = T.x; g.y = T.y + T.L * 0.08; g.z = T.z; }
-    if (C.show) { g.yaw = Math.sin(U.uTime.value * 0.045) * 0.62; g.pitch = 0.17 + 0.1 * Math.sin(U.uTime.value * 0.031); }
-    const k = 1 - Math.exp(-dt * (T ? 3.4 : 6.5)); for (const n of ['x', 'y', 'z', 'yaw', 'pitch', 'd']) c[n] += (g[n] - c[n]) * k;
-    if (C.eye && T) { const a = T.yaw, e = 1 - Math.exp(-dt * 4), px = T.x - Math.cos(a) * T.L * 0.95, pz = T.z + Math.sin(a) * T.L * 0.95, py = T.y + T.L * 0.42; v3.p = v3.p || new THREE.Vector3(px, py, pz); v3.t = v3.t || new THREE.Vector3(); v3.p.lerp(v3.v = (v3.v || new THREE.Vector3()).set(clamp(px, -GR.w / 2 + 0.7, GR.w / 2 - 0.7), Math.max(py, V.height(px, pz) + 0.5), clamp(pz, -GR.d / 2 + 0.7, GR.d / 2 - 0.7)), e); v3.t.lerp(v3.v.set(T.x + Math.cos(a) * T.L * 2.4, T.y + T.L * 0.12, T.z - Math.sin(a) * T.L * 2.4), e); cam.near = 0.1; cam.position.copy(v3.p); cam.lookAt(v3.t); cam.updateProjectionMatrix(); Lay.front.visible = false; mirrors(); return; }
-    v3.p = null; const cp = Math.cos(c.pitch), x = c.x + Math.sin(c.yaw) * cp * c.d, z = c.z + Math.cos(c.yaw) * cp * c.d; let y = c.y + Math.sin(c.pitch) * c.d; const inside = Math.abs(x) < GR.w / 2 && Math.abs(z) < GR.d / 2; if (inside) y = Math.max(y, V.height(x, z) + 0.8);
-    if (cam.near !== 0.5) { cam.near = 0.5; cam.updateProjectionMatrix(); } cam.position.set(x, Math.max(0.4, y), z); cam.lookAt(c.x, c.y, c.z); Lay.front.visible = z > GR.d / 2 + 0.5; mirrors();
+    /* cách vẽ nhẹ giữ khung đứng yên lâu nhất có thể: tép đi xa giữa khung mới dời, trưng bày thì đổi góc từng chặng */
+    if (T) { const y = T.y + T.L * 0.08, q = N.on && !C.eye ? Math.hypot(T.x - g.x, y - g.y, T.z - g.z) : 9; if (q > T.L * (C.held ? 0.95 : 0.2)) { C.held = false; g.x = T.x; g.y = y; g.z = T.z; } else C.held = true; }
+    if (C.show) turn(g, N.on ? (Math.floor(U.uTime.value / 26) + 0.5) * 26 : U.uTime.value);
+    const k = 1 - Math.exp(-dt * (T ? 3.4 : C.show && N.on ? 1.4 : 6.5)); let far = 0; for (const n of AX) { c[n] += (g[n] - c[n]) * k; far = Math.max(far, Math.abs(g[n] - c[n]) * (n === 'yaw' || n === 'pitch' ? c.d : 1)); } if (far < 0.004) for (const n of AX) c[n] = g[n];
+    if (C.eye && T) { const a = T.yaw, e = 1 - Math.exp(-dt * 4), px = T.x - Math.cos(a) * T.L * 0.95, pz = T.z + Math.sin(a) * T.L * 0.95, py = T.y + T.L * 0.42; v3.p = v3.p || new THREE.Vector3(px, py, pz); v3.t = v3.t || new THREE.Vector3(); v3.p.lerp(v3.v = (v3.v || new THREE.Vector3()).set(clamp(px, -GR.w / 2 + 0.7, GR.w / 2 - 0.7), Math.max(py, V.height(px, pz) + 0.5), clamp(pz, -GR.d / 2 + 0.7, GR.d / 2 - 0.7)), e); v3.t.lerp(v3.v.set(T.x + Math.cos(a) * T.L * 2.4, T.y + T.L * 0.12, T.z - Math.sin(a) * T.L * 2.4), e); cam.near = 0.1; cam.position.copy(v3.p); cam.lookAt(v3.t); cam.updateProjectionMatrix(); speed(dt); return; }
+    v3.p = null; place(cam, c); speed(dt);
   }
+  const AX = ['x', 'y', 'z', 'yaw', 'pitch', 'd'];
+  /* đặt máy quay k theo tư thế c: tâm nhìn, góc xoay, góc ngẩng, khoảng cách */
+  const place = (k, c) => { const cp = Math.cos(c.pitch), x = c.x + Math.sin(c.yaw) * cp * c.d, z = c.z + Math.cos(c.yaw) * cp * c.d; let y = c.y + Math.sin(c.pitch) * c.d; if (Math.abs(x) < GR.w / 2 && Math.abs(z) < GR.d / 2) y = Math.max(y, V.height(x, z) + 0.8); if (k.near !== 0.5) { k.near = 0.5; k.updateProjectionMatrix(); } k.position.set(x, Math.max(0.4, y), z); k.lookAt(c.x, c.y, c.z); };
+  const speed = dt => { const p = cam.position, o = C.at || (C.at = p.clone()), v = C.vel || (C.vel = new THREE.Vector3()), q = Math.min(1, dt * 4); if (dt > 0) { v.x += ((p.x - o.x) / dt - v.x) * q; v.y += ((p.y - o.y) / dt - v.y) * q; v.z += ((p.z - o.z) / dt - v.z) * q; if (v.lengthSq() > 900) v.setLength(30); } o.copy(p); };
+  /* chỗ máy quay sẽ tới sau lead giây: cách vẽ nhẹ vẽ sẵn tấm nền cho góc nhìn đó */
+  V.goal = (k, lead) => {
+    k.fov = cam.fov; k.aspect = cam.aspect; k.near = cam.near; k.far = cam.far;
+    if (C.eye && v3.p) { k.position.copy(cam.position); if (C.vel) k.position.addScaledVector(C.vel, lead); k.quaternion.copy(cam.quaternion); } else place(k, C.g);
+    k.setViewOffset(V.w, V.h, V.pad.r / 2, (V.pad.b - V.pad.t) / 2, V.w, V.h); k.updateMatrixWorld();
+  };
+  const turn = (g, t) => { g.yaw = Math.sin(t * 0.045) * 0.62; g.pitch = 0.17 + 0.1 * Math.sin(t * 0.031); };
+  /* mặt kính bên sd có nằm trong khung của máy quay k không */
+  const paneIn = (k, sd) => { const v = v3.c || (v3.c = new THREE.Vector4()); let l = 1, r = 1, t = 1, b = 1; for (const y of [0, GR.h + 1]) for (const z of [-GR.d / 2, GR.d / 2]) { v.set((sd * GR.w) / 2, y, z, 1).applyMatrix4(k.matrixWorldInverse).applyMatrix4(k.projectionMatrix); if (v.x > -v.w) l = 0; if (v.x < v.w) r = 0; if (v.y > -v.w) b = 0; if (v.y < v.w) t = 0; } return !(l || r || t || b); };
   /* mức đồ họa thấp không vẽ phản chiếu: mặt kính bên đặc lại cho khỏi thấy khoảng đen phía sau */
-  const mirrors = () => { if (Lay.mir) Lay.mir.forEach(M => { M.g.visible = Q.level > 0 && M.sd * cam.position.x < GR.w / 2; }); if (Lay.side) Lay.side.uniforms.uOp.value = Q.level > 0 ? 0 : 1; };
+  const dress = (V.dress = (k, level) => { Lay.front.visible = !C.eye && k.position.z > GR.d / 2 + 0.5; if (Lay.mir) Lay.mir.forEach(M => { M.g.visible = level > 0 && M.sd * k.position.x < GR.w / 2 && paneIn(k, M.sd); }); if (Lay.side) Lay.side.uniforms.uOp.value = level > 0 ? 0 : 1; });
   /* bóng đổ ôm sát vùng đang nhìn để luôn nét */
-  function shadow() {
-    const c = C.c, hw = GR.w / 2, hd = GR.d / 2, e = clamp(c.d * Math.tan((cam.fov * Math.PI) / 360) * Math.max(1, cam.aspect) * 1.25, 8, Math.max(hw, hd) * 1.15), x = clamp(c.x, -Math.max(0, hw - e * 0.8), Math.max(0, hw - e * 0.8)), z = clamp(c.z, -Math.max(0, hd - e * 0.6), Math.max(0, hd - e * 0.6)), s = key.shadow.camera, st = (2 * e) / key.shadow.mapSize.x * 4, X = Math.round(x / st) * st, Z = Math.round(z / st) * st, E = Math.ceil(e);
+  function shadow(c) {
+    const hw = GR.w / 2, hd = GR.d / 2, e = clamp(c.d * Math.tan((cam.fov * Math.PI) / 360) * Math.max(1, cam.aspect) * 1.25, 8, Math.max(hw, hd) * 1.15), x = clamp(c.x, -Math.max(0, hw - e * 0.8), Math.max(0, hw - e * 0.8)), z = clamp(c.z, -Math.max(0, hd - e * 0.6), Math.max(0, hd - e * 0.6)), s = key.shadow.camera, st = (2 * e) / key.shadow.mapSize.x * 4, X = Math.round(x / st) * st, Z = Math.round(z / st) * st, E = Math.ceil(e);
     key.target.position.set(X, GR.base, Z); key.position.set(X + U.uSunW.value.x * 70, GR.base + U.uSunW.value.y * 70, Z + U.uSunW.value.z * 70); if (s.right !== E) { s.left = s.bottom = -E; s.right = s.top = E; s.near = 25; s.far = 95; s.updateProjectionMatrix(); }
   }
+  V.shade = shadow;
 
   /* ---------- vòng vẽ ---------- */
   let cf = 0;
   V.frame = (S, dt) => {
-    if (!V.ok || !TK || V.lost) return; const d = Math.min(dt, 0.16), t0 = (Q.t0 = clock()); U.uTime.value += d; V.resize(); V.light(S, TK, d); V.life && V.life.update(S, TK, d); offset(d); camera(d); shadow(); U.uPx.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / (V.h * Q.dpr); cam.updateMatrixWorld(); pebbles();
-    if (Q.level > 0 || cf++ % 2 === 0) { cM.uniforms.t.value = U.uTime.value * 2.1; const cc = R.getClearColor(cA.t || (cA.t = new THREE.Color())), ca = R.getClearAlpha(); R.setClearColor(0, 1); R.setRenderTarget(cRT); R.clear(); R.render(cS, cC); R.setRenderTarget(null); R.setClearColor(cc, ca); }
+    if (!V.ok || !TK || V.lost) return; const d = Math.min(dt, 0.16), t0 = (Q.t0 = clock()); U.uTime.value += d; V.S = S; V.resize(); V.light(S, TK, d); V.life && V.life.update(S, TK, d); offset(d); camera(d); U.uPx.value = pxOf(cam, V.h * Q.dpr); cam.updateMatrixWorld(); cf++;
     if (G.Pics && G.Pics.run(d)) { /* ảnh phụ vừa dùng tạm góc canvas */ }
-    R.shadowMap.needsUpdate = !(R.shadowMap.autoUpdate = Q.level > 0) && cf % 12 === 1; R.render(scene, cam); gauge(t0);
+    if (N.on) N.frame(S, TK, d); else draw();
+    gauge(t0);
+  };
+  const pxOf = (V.pxOf = (k, h) => (2 * Math.tan((k.fov * Math.PI) / 360)) / h);
+  V.caus = t => { const m = cS.children[0]; m.geometry = m.userData.g[N.on ? 1 : 0]; cM.uniforms.t.value = t * 2.1; const cc = R.getClearColor(cA.t || (cA.t = new THREE.Color())), ca = R.getClearAlpha(); R.setClearColor(0, 1); R.setRenderTarget(cRT); R.clear(); R.render(cS, cC); R.setRenderTarget(null); R.setClearColor(cc, ca); };
+  /* vẽ trọn cảnh, dành cho máy có card đồ họa */
+  const draw = () => {
+    shadow(C.c); dress(cam, Q.level); pebbles(cam, Q.level, U.uPx.value); if (Q.level > 0 || cf % 2) V.caus(U.uTime.value);
+    R.shadowMap.needsUpdate = !(R.shadowMap.autoUpdate = Q.level > 0) && cf % 12 === 1; R.render(scene, cam);
   };
   V.snap = S => { V.light(S, TK, 99); V.life && V.life.update(S, TK, 0.016); };
-  V.photo = () => new Promise(res => { /* ảnh lấy trọn khung, không lệch theo bảng đang mở */ const o = cam.view && cam.view.enabled; if (o) cam.clearViewOffset(); R.render(scene, cam); const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); if (o) cam.setViewOffset(V.w, V.h, pd.x, pd.y, V.w, V.h); res(c); });
+  V.photo = () => new Promise(res => { /* ảnh lấy trọn khung, không lệch theo bảng đang mở */ const o = cam.view && cam.view.enabled; if (o) cam.clearViewOffset(); const un = N.on && N.shot(V.S, TK); if (!un) R.render(scene, cam); const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); if (un) un(); if (o) cam.setViewOffset(V.w, V.h, pd.x, pd.y, V.w, V.h); res(c); });
   /* tia từ điểm chạm tới nền bể */
   V.floorAt = (px, py) => { const v = new THREE.Vector3((px / V.w) * 2 - 1, 1 - (py / V.h) * 2, 0.5).unproject(cam), o = cam.position, dx = v.x - o.x, dy = v.y - o.y, dz = v.z - o.z; const l = Math.hypot(dx, dy, dz); let hit = null; for (let t = 1; t < 400; t += 0.35) { const x = o.x + (dx / l) * t, y = o.y + (dy / l) * t, z = o.z + (dz / l) * t; if (Math.abs(x) > GR.w / 2 || Math.abs(z) > GR.d / 2) { if (hit) break; continue; } hit = { x, z }; if (y < GR.at(x, z) + 0.4) return { x: x / GR.w, z: z / GR.d, hit: 1 }; } return hit ? { x: clamp(hit.x / GR.w, -0.46, 0.46), z: clamp(hit.z / GR.d, -0.45, 0.45), hit: 0 } : null; };
   V.project = (x, y, z) => { const v = (v3.q = v3.q || new THREE.Vector3()).set(x, y, z).project(cam); return [((v.x + 1) / 2) * V.w, ((1 - v.y) / 2) * V.h, v.z]; };
-  V.pickDecor = (px, py) => { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2((px / V.w) * 2 - 1, 1 - (py / V.h) * 2), cam); const h = rc.intersectObjects([...Lay.deco.values()].map(e => e.m), false); if (h.length) return h[0].object.userData.id; let b = null, bd = 44; Lay.deco.forEach((e, id) => { const p = V.project(e.m.position.x, e.m.position.y + 1.2, e.m.position.z), q = Math.hypot(p[0] - px, p[1] - py); if (q < bd) { bd = q; b = id; } }); return b; };
+  V.pickDecor = (px, py) => { const rc = new THREE.Raycaster(); rc.layers.enable(3); rc.setFromCamera(new THREE.Vector2((px / V.w) * 2 - 1, 1 - (py / V.h) * 2), cam); const h = rc.intersectObjects([...Lay.deco.values()].map(e => e.m), false); if (h.length) return h[0].object.userData.id; let b = null, bd = 44; Lay.deco.forEach((e, id) => { const p = V.project(e.m.position.x, e.m.position.y + 1.2, e.m.position.z), q = Math.hypot(p[0] - px, p[1] - py); if (q < bd) { bd = q; b = id; } }); return b; };
 })(typeof window !== 'undefined' ? window : globalThis);

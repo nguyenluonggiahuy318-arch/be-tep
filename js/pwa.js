@@ -36,10 +36,22 @@
   };
   A.homex = () => { root.history.replaceState(null, '', home()); A.webx('ios'); A.cardx(); };
 
+  /* ---------- máy vẽ 3D bằng CPU: chỉ cách bật card đồ họa ---------- */
+  const V = G.View, soft = () => V.ok && V.q.soft && !W.ios && !W.inapp && !/Android/i.test(UA);
+  const SET = /Edg\//.test(UA) ? 'edge://settings/system' : /OPR\//.test(UA) ? 'opera://settings/system' : /Firefox\//.test(UA) ? 'about:preferences' : 'chrome://settings/system';
+  A.gpu = () => {
+    UI.closePop(); const cr = SET.startsWith('chrome');
+    G.Main.card(`<h2 id="cth">Bật card đồ họa</h2><p>Trình duyệt đang vẽ 3D bằng CPU. Bật card đồ họa thì hình đẹp hơn và nhẹ máy hơn nhiều.</p><ul><li>${ic('gear')}<span>Gõ <b>${SET}</b> vào thanh địa chỉ rồi bấm Enter.</span></li><li>${ic('check')}<span>${cr ? 'Bật mục “Sử dụng tính năng tăng tốc đồ hoạ nếu có”.' : 'Bật mục tăng tốc đồ họa, có nơi ghi là tăng tốc phần cứng.'}</span></li><li>${ic('shrimp')}<span>${cr ? 'Bấm “Chạy lại”' : 'Mở lại trình duyệt'}, rồi vào lại game. Bể vẫn giữ nguyên.</span></li></ul><p class="sub">Mục đó đã bật sẵn thì cần cập nhật driver card đồ họa của máy.</p><div class="btns"><button class="btn" data-a="gpuc">Chép địa chỉ</button><button class="btn pri" data-a="gpux">Xong</button></div>`);
+  };
+  A.gpuc = async () => { try { await nav.clipboard.writeText(SET); UI.toast('Đã chép. Dán vào thanh địa chỉ rồi bấm Enter.', 'check'); } catch (e) { UI.toast(SET, '', 9000); } };
+  A.gpux = () => { A.webx('gpu'); A.cardx(); };
+  W.gfx = () => (!V.ok ? '' : V.q.soft ? `<p class="sub">Trình duyệt đang vẽ 3D bằng CPU nên game dùng cách vẽ nhẹ: cây và sỏi đứng yên, tép vẫn bơi.</p>${soft() ? '<button class="btn wide" data-a="gpu">Cách bật card đồ họa</button>' : ''}` : V.lite.on ? `<p class="sub">${V.q.pick === 'low' ? '' : 'Máy vẽ không kịp nên game tự chuyển sang cách vẽ nhẹ. '}Cây và sỏi đứng yên, tép vẫn bơi.</p>` : '');
+
   /* ---------- lời nhắc ở đáy màn hình ---------- */
   const off = {}, quiet = (k, ms) => { if (off[k] === undefined) off[k] = +SV.get('nhac-' + k) || 0; return Date.now() - off[k] < ms; };
   W.hint = S => {
     if (W.next && !quiet('new', 36e5)) return { k: 'new', i: 'info', t: 'Trò chơi có bản mới', s: 'Bể của bạn giữ nguyên.', lb: 'Cập nhật', a: 'upd' };
+    if (soft() && !quiet('gpu', 30 * DAY)) return { k: 'gpu', i: 'info', t: 'Chưa dùng card đồ họa', s: 'Bật lên thì hình đẹp hơn và nhẹ máy hơn.', lb: 'Cách bật', a: 'gpu' };
     if (W.app) return null;
     if (W.inapp) return quiet('in', 7 * DAY) ? null : { k: 'in', i: 'warn', t: 'Mở bằng ' + BR + ' để giữ bể', s: 'Xem trong ứng dụng khác thì bể dễ bị xóa.', lb: 'Chép link', a: 'link' };
     return W.ios && S.t > 2 && !quiet('ios', 3 * DAY) ? { k: 'ios', i: 'add', t: 'Thêm game vào Màn hình chính', s: 'Để Safari không tự xóa bể của bạn.', lb: 'Cách làm', a: 'home' } : null;

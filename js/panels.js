@@ -238,7 +238,7 @@
     title: 'Cài đặt',
     body(tab, c, S) {
       const Sv = G.Save;
-      return `<h3>Hình ảnh</h3>${seg('Chất lượng hình', 'q', S.opt.q, [['auto', 'Tự động'], ['low', 'Nhẹ máy'], ['mid', 'Vừa'], ['high', 'Đẹp nhất']])}${tog('opt|bright', S.opt.bright, 'Luôn sáng để ngắm', 'Ban đêm trong bể vẫn nhìn rõ.')}${tog('opt|sound', S.opt.sound, 'Âm thanh', 'Tiếng nước, tiếng thả thức ăn và báo tin.')}${tog('noq2', !S.ui.noq, 'Gợi ý nhiệm vụ', 'Hiện nhiệm vụ kế tiếp ở đáy màn hình.')}
+      return `<h3>Hình ảnh</h3>${seg('Chất lượng hình', 'q', S.opt.q, [['auto', 'Tự động'], ['low', 'Nhẹ máy'], ['mid', 'Vừa'], ['high', 'Đẹp nhất']])}${G.Web ? G.Web.gfx() : ''}${tog('opt|bright', S.opt.bright, 'Luôn sáng để ngắm', 'Ban đêm trong bể vẫn nhìn rõ.')}${tog('opt|sound', S.opt.sound, 'Âm thanh', 'Tiếng nước, tiếng thả thức ăn và báo tin.')}${tog('noq2', !S.ui.noq, 'Gợi ý nhiệm vụ', 'Hiện nhiệm vụ kế tiếp ở đáy màn hình.')}
       ${S.own.contract ? `<h3>Hợp đồng với tiệm cá</h3><p class="sub">Khi bể chật, tiệm lấy bớt tép thường. Giữ lại những con từ hạng:</p>${seg('Giữ lại từ hạng', 'keep', S.opt.keep, G.GRADES.slice(1).map((g, i) => [i + 1, g.g]))}` : ''}
       <h3>Lưu và chạy khi tắt máy</h3><p>${esc(Sv ? Sv.text() : 'Đang lưu trên máy này.')}</p><p class="sub">Không có máy chủ nào chạy thay bạn. Khi bạn mở lại, trò chơi tính đúng quãng thời gian đã qua: tép ăn, lớn, đẻ, nước đổi, máy tự động làm việc. Một ngày thật bằng 120 ngày trong bể.</p>
       ${G.Web ? G.Web.panel() : ''}

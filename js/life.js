@@ -10,7 +10,7 @@
   let m0, m1, me, ms, grp;
   const MAX0 = 48, MAX1 = 460, MAXE = 60, MAXS = 14;
 
-  const inst = (geo, mat, max, cast) => { const at = T3.attrs(THREE, geo, max), m = new THREE.InstancedMesh(geo, mat, max); m.count = 0; m.frustumCulled = false; m.castShadow = cast; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (cast) m.customDepthMaterial = depth; V.scene.add(m); return { m, at, n: 0 }; };
+  const inst = (geo, mat, max, cast) => { const at = T3.attrs(THREE, geo, max), m = new THREE.InstancedMesh(geo, mat, max); m.count = 0; m.frustumCulled = false; m.castShadow = cast; m.receiveShadow = true; m.layers.set(3); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (cast) m.customDepthMaterial = depth; V.scene.add(m); return { m, at, n: 0 }; };
   let depth;
   L.init = (v, three) => {
     THREE = three; U = V.U; depth = T3.depthMaterial(THREE, U); const mat = T3.material(THREE, U);
@@ -18,6 +18,9 @@
     me = inst(T3.eggGeometry(THREE), T3.eggMaterial(THREE, U), MAXE, false); ms = inst(T3.geometry(THREE, 1), T3.shellMaterial(THREE, U), MAXS, false); ms.m.renderOrder = 2;
     grp = new THREE.Group(); V.scene.add(grp);
   };
+  /* cách vẽ nhẹ dùng bóng đổ rẻ hơn trên mình tép và mồi */
+  T3.lite = () => V.lite.on;
+  L.remat = () => { if (!m0) return; [m0, m1, me, ms].forEach(M => (M.m.material.needsUpdate = true)); foods.forEach(f => f.g.traverse(m => m.material && (m.material.needsUpdate = true))); };
   L.reset = t => { tk = t; gr = V.ground; A.clear(); shells.clear(); dead.clear(); foods.forEach(f => grp.remove(f.g)); foods.clear(); L.fresh = true; };
   L.moved = () => { A.forEach(a => { if (a.p) { a.p = null; if (a.st === 'perch') a.t = 0; } }); };
 
@@ -94,7 +97,8 @@
     }
     const q = 1 - Math.exp(-dt * 9); a.w += (walk - a.w) * q; a.g += (graze - a.g) * q; a.sw += (swim - a.sw) * q; a.bend += (bend - a.bend) * (1 - Math.exp(-dt * (a.st === 'dart' ? 40 : 6))); if (a.st !== 'walk' && a.st !== 'swim' && a.st !== 'graze') a.tw *= 1 - Math.min(1, dt * 3);
   }
-  const time2 = () => U.uTime.value;
+  /* cách vẽ nhẹ giữ cây đứng yên, tép đậu trên cây cũng phải theo */
+  const time2 = () => (V.lite.on ? V.lite.ts : U.uTime.value);
 
   /* ---------- thức ăn ---------- */
   const LEAF = { leaf: 0, almond: 1, spinach: 2 }, PC = { pellet: [0.16, 0.12, 0.045], color: [0.40, 0.085, 0.03], snow: [0.62, 0.55, 0.40], powder: [0.50, 0.42, 0.26] };
@@ -105,7 +109,7 @@
     foods.forEach(f => { f.seen = 0; f.n = f.c; f.c = 0; });
     tk.food.forEach(o => {
       let f = foods.get(o.id);
-      if (!f) { const lf = LEAF[o.k] !== undefined; f = { id: o.id, x: inX(o.x * gr.w, lf ? 2.4 : 1), z: inZ(o.z * gr.d, lf ? 2 : 1), r: o.r, R: lf ? 2.5 : o.k === 'powder' ? 1.4 : 0.35, n: 0, c: 0, cap: lf ? 9 : 15, g: L.foodMesh(o.k, o.id, o.n), k: o.k, lf }; f.y0 = gr.at(f.x, f.z); f.y0 = Math.max(V.height(f.x, f.z), f.y0 + 0.5) - (lf ? 0.05 : 0.12); f.land = L.fresh || o.a > 0.12; f.y = f.land ? f.y0 : U.uWaterY.value; f.g.position.set(f.x, f.y, f.z); f.g.rotation.y = o.r; grp.add(f.g); foods.set(o.id, f); }
+      if (!f) { const lf = LEAF[o.k] !== undefined; f = { id: o.id, x: inX(o.x * gr.w, lf ? 2.4 : 1), z: inZ(o.z * gr.d, lf ? 2 : 1), r: o.r, R: lf ? 2.5 : o.k === 'powder' ? 1.4 : 0.35, n: 0, c: 0, cap: lf ? 9 : 15, g: L.foodMesh(o.k, o.id, o.n), k: o.k, lf }; f.y0 = gr.at(f.x, f.z); f.y0 = Math.max(V.height(f.x, f.z), f.y0 + 0.5) - (lf ? 0.05 : 0.12); f.land = L.fresh || o.a > 0.12; f.y = f.land ? f.y0 : U.uWaterY.value; f.g.position.set(f.x, f.y, f.z); f.g.rotation.y = o.r; f.g.traverse(m => m.layers.set(3)); grp.add(f.g); foods.set(o.id, f); }
       f.seen = 1; if (!f.land) { const v = f.lf ? 4.2 : o.k === 'powder' ? 3.2 : 8.5; f.y -= v * dt; f.g.position.y = f.y; if (f.lf) { const q = (f.y - f.y0) * 0.55, k = clamp((f.y - f.y0) / 3, 0, 1); f.g.position.x = f.x + Math.sin(q) * 1.3 * k; f.g.rotation.z = Math.sin(q + 1) * 0.35 * k; f.g.rotation.x = Math.cos(q * 0.8) * 0.25 * k; } if (f.y <= f.y0) { f.y = f.y0; f.land = true; f.g.position.set(f.x, f.y, f.z); f.g.rotation.x = f.g.rotation.z = 0; if (f.lf) tilt(f); call(f); } }
       else if (L.fresh && f.lf) tilt(f);
       const e = clamp(1 - o.u / o.u0, 0, 1); f.g.children.forEach(m => { if (m.material.userData.u) m.material.userData.u.uE.value = e; else m.scale.setScalar(Math.max(0.35, Math.cbrt(1 - e * 0.96))); });
@@ -137,7 +141,7 @@
   const near = [];
   function draw(dt) {
     m0.n = m1.n = me.n = ms.n = 0; L.mat.envMapIntensity = 0.9 * mix(0.55, 1, V.env); const cp = V.cam.position; lodT -= dt;
-    if (lodT < 0) { lodT = 0.35; near.length = 0; A.forEach(a => { a.d = Math.hypot(a.x - cp.x, a.y - cp.y, a.z - cp.z); a.lod = 1; if (a.L / (a.d * U.uPx.value) > 75) near.push(a); }); near.sort((a, b) => a.d - b.d); const n = V.q.level === 0 ? 14 : V.q.level === 1 ? 28 : MAX0; for (let i = 0; i < near.length && i < n; i++) near[i].lod = 0; }
+    if (lodT < 0) { lodT = 0.35; near.length = 0; A.forEach(a => { a.d = Math.hypot(a.x - cp.x, a.y - cp.y, a.z - cp.z); a.lod = 1; if (a.L / (a.d * U.uPx.value) > (V.lite.on ? 270 : 75)) near.push(a); }); near.sort((a, b) => a.d - b.d); const n = V.lite.on ? 5 : V.q.level === 0 ? 14 : V.q.level === 1 ? 28 : MAX0; for (let i = 0; i < near.length && i < n; i++) near[i].lod = 0; }
     A.forEach(a => {
       if (L.hide === a.id) return; const s = a.s, e = s.e; a.gl += ((L.sel === a.id ? 0.5 + 0.25 * Math.sin(time * 4) : 0) - a.gl) * Math.min(1, dt * 5); a.shake = Math.max(0, (a.shake || 0) - dt * 0.7);
       const fan = e ? clamp(0.35 + 0.65 * smooth(0.55, 0.9, Math.sin(time * 0.6 + s.seed * 30)) + a.shake, 0, 1.4) : 0; const k = dress(O, s, a, fan); if (a.lod === 0 && m0.n < MAX0) put(m0, a, O); else if (m1.n < MAX1) put(m1, a, O);

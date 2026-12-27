@@ -43,7 +43,7 @@
   /* người chơi chạm vào thì vẽ ngay, không chờ hết nhịp nghỉ */
   const poke = () => { V.ok && V.poke(); if (timer) { clearTimeout(timer); ask(); } }; ['pointerdown', 'wheel', 'keydown', 'resize'].forEach(n => root.addEventListener(n, poke, { passive: true, capture: true })); root.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') poke(); else V.ok && V.away(false); }, { passive: true }); root.addEventListener('blur', () => V.ok && V.away(true)); root.addEventListener('focus', poke);
   const tick = now => {
-    if (!run) return; if (V.ok && V.busy() && V.q.soft) return void (timer = root.setTimeout(ask, 6)); const dt = Math.min(0.5, Math.max(0, (now - tl) / 1000)); tl = now; if (frozen) return void next(200); const S = UI.S; acc += dt; hud += dt; deco += dt;
+    if (!run) return; if (V.ok && V.lite.on && V.busy()) return void (timer = root.setTimeout(ask, 6)); const dt = Math.min(0.5, Math.max(0, (now - tl) / 1000)); tl = now; if (frozen) return void next(200); const S = UI.S; acc += dt; hud += dt; deco += dt;
     if (acc > 0.2) { const w = Date.now(), real = clamp((w - S.wall) / 1000, 0, 20); S.wall = w; let d = (real * 1000 * S.spd) / G.DAY_MS; acc = 0; while (d > 1e-9) { const h = Math.min(d, 1 / 24); G.step(S, h); d -= h; } }
     if (hud > 0.9 && (!UI.down || now - UI.down > 4000)) { hud = 0; UI.refresh(); } if (deco > (S.spd > 1 ? 4 : 15) && !UI.mode) { deco = 0; V.ok && V.decor(); }
     if (V.ok) { V.frame(S, dt); }
